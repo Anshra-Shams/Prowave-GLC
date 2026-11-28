@@ -248,11 +248,12 @@
 
         .receipt-items-table tr td,
         .receipt-items-table td {
-            padding: 2.5px 0 !important;
+            padding: 3px 0 !important;
             font-size: 11px;
             font-weight: normal;
             vertical-align: top !important;
             line-height: 1.25 !important;
+            border-bottom: 1px dashed #000000 !important;
         }
 
         .col-sr { width: 6%; text-align: left; }
@@ -535,8 +536,6 @@
                 @endif
             </tbody>
         </table>
-
-        <div class="dashed-line"></div>
 
         {{-- 6. TOTALS & BALANCES --}}
         @php
