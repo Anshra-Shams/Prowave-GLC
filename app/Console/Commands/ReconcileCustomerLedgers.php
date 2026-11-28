@@ -70,8 +70,11 @@ class ReconcileCustomerLedgers extends Command
 
             // Sum of sales returns (credits)
             $returnsSum = (float) DB::table('sales_returns')
-                ->join('sales', 'sales.id', '=', 'sales_returns.sale_id')
-                ->where('sales.customer_id', $cid)
+                ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
+                ->where(function ($q) use ($cid) {
+                    $q->where('sales_returns.customer_id', $cid)
+                      ->orWhere('sales.customer_id', $cid);
+                })
                 ->sum('sales_returns.total_net');
 
             $trueBalance = $opening + $salesSum - $receiptsSum - $returnsSum;

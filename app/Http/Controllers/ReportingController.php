@@ -295,16 +295,22 @@ class ReportingController extends Controller
 
         // 2. Prior Sale Returns (Credit)
         $priorReturns = DB::table('sales_returns')
-            ->join('sales', 'sales.id', '=', 'sales_returns.sale_id')
-            ->where('sales.customer_id', $customerId)
+            ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
+            ->where(function ($q) use ($customerId) {
+                $q->where('sales_returns.customer_id', $customerId)
+                  ->orWhere('sales.customer_id', $customerId);
+            })
             ->where(DB::raw('DATE(sales_returns.created_at)'), '<', $startDate)
             ->sum('sales_returns.total_net');
 
         // 2b. Prior Sale Return Cash Refunds (Debit)
         $priorRefunds = (float) DB::table('account_ledger_entries')
             ->join('sales_returns', 'sales_returns.id', '=', 'account_ledger_entries.voucher_id')
-            ->join('sales', 'sales.id', '=', 'sales_returns.sale_id')
-            ->where('sales.customer_id', $customerId)
+            ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
+            ->where(function ($q) use ($customerId) {
+                $q->where('sales_returns.customer_id', $customerId)
+                  ->orWhere('sales.customer_id', $customerId);
+            })
             ->where('account_ledger_entries.voucher_type', 'payment')
             ->where('account_ledger_entries.voucher_no', 'like', 'RET-%')
             ->where(DB::raw('DATE(account_ledger_entries.transaction_date)'), '<', $startDate)
@@ -641,13 +647,16 @@ class ReportingController extends Controller
         // PART 2 – SALE RETURNS  (Credit entries)
         // ══════════════════════════════════════════════════════════════════
         $returnsRaw = DB::table('sales_returns')
-            ->join('sales', 'sales.id', '=', 'sales_returns.sale_id')
-            ->where('sales.customer_id', $customerId)
+            ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
+            ->where(function ($q) use ($customerId) {
+                $q->where('sales_returns.customer_id', $customerId)
+                  ->orWhere('sales.customer_id', $customerId);
+            })
             ->whereBetween(DB::raw('DATE(sales_returns.created_at)'), [$start, $end])
             ->select(
                 'sales_returns.id         as id',
                 'sales.id                 as sale_id',
-                'sales.invoice_no         as invoice_no',
+                DB::raw('COALESCE(sales.invoice_no, sales_returns.reference, "RET") as invoice_no'),
                 'sales_returns.return_note as return_note',
                 'sales_returns.product    as item_name',
                 'sales_returns.qty        as qty',
@@ -663,9 +672,12 @@ class ReportingController extends Controller
         // ══════════════════════════════════════════════════════════════════
         $refundsRaw = DB::table('account_ledger_entries')
             ->join('sales_returns', 'sales_returns.id', '=', 'account_ledger_entries.voucher_id')
-            ->join('sales', 'sales.id', '=', 'sales_returns.sale_id')
+            ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
             ->leftJoin('accounts', 'accounts.id', '=', 'account_ledger_entries.account_id')
-            ->where('sales.customer_id', $customerId)
+            ->where(function ($q) use ($customerId) {
+                $q->where('sales_returns.customer_id', $customerId)
+                  ->orWhere('sales.customer_id', $customerId);
+            })
             ->where('account_ledger_entries.voucher_type', 'payment')
             ->where('account_ledger_entries.voucher_no', 'like', 'RET-%')
             ->whereBetween(DB::raw('DATE(account_ledger_entries.transaction_date)'), [$start, $end])
@@ -677,7 +689,7 @@ class ReportingController extends Controller
                 'account_ledger_entries.transaction_date as txn_date',
                 'accounts.title as account_title',
                 'sales_returns.id as return_id',
-                'sales.invoice_no as sale_invoice_no'
+                DB::raw('COALESCE(sales.invoice_no, sales_returns.reference, "RET") as sale_invoice_no')
             )
             ->get();
 
@@ -6278,8 +6290,11 @@ class ReportingController extends Controller
 
             // ── Period Returns (Credit) ──────────────────────────────────
             $returnsQ = DB::table('sales_returns')
-                ->join('sales', 'sales.id', '=', 'sales_returns.sale_id')
-                ->where('sales.customer_id', $cId);
+                ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
+                ->where(function ($q) use ($cId) {
+                    $q->where('sales_returns.customer_id', $cId)
+                      ->orWhere('sales.customer_id', $cId);
+                });
             if ($dateFrom) {
                 $returnsQ->whereBetween(DB::raw('DATE(sales_returns.created_at)'), [$dateFrom, $dateTo]);
             } else {
@@ -6290,8 +6305,11 @@ class ReportingController extends Controller
             // ── Period Refunds (Debit – cash refunds on returns) ─────────
             $refundsQ = DB::table('account_ledger_entries')
                 ->join('sales_returns', 'sales_returns.id', '=', 'account_ledger_entries.voucher_id')
-                ->join('sales', 'sales.id', '=', 'sales_returns.sale_id')
-                ->where('sales.customer_id', $cId)
+                ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
+                ->where(function ($q) use ($cId) {
+                    $q->where('sales_returns.customer_id', $cId)
+                      ->orWhere('sales.customer_id', $cId);
+                })
                 ->where('account_ledger_entries.voucher_type', 'payment')
                 ->where('account_ledger_entries.voucher_no', 'like', 'RET-%');
             if ($dateFrom) {
