@@ -898,10 +898,13 @@
                     </thead>
                     <tbody id="alloc_rows_body">
                         @php
-                            $nonZeroAllocs = $currentAllocs->filter(fn($a) => (float)$a->quantity != 0);
+                            $allocsToShow = $currentAllocs->filter(fn($a) => (float)($a->opening_quantity ?? $a->quantity) != 0);
+                            if ($allocsToShow->isEmpty() && $currentAllocs->isNotEmpty()) {
+                                $allocsToShow = $currentAllocs;
+                            }
                         @endphp
-                        @if($nonZeroAllocs->isNotEmpty())
-                            @foreach($nonZeroAllocs as $index => $alloc)
+                        @if($allocsToShow->isNotEmpty())
+                            @foreach($allocsToShow as $index => $alloc)
                                 <tr class="alloc-table-row">
                                     <td style="text-align: center; color: #94a3b8; font-weight: 700;" class="row-num-cell">{{ $index + 1 }}</td>
                                     <td>
@@ -925,14 +928,17 @@
                                     <td>
                                         <div class="tbl-input-group">
                                             @php
-                                                $val = (float)$alloc->quantity;
+                                                $val = (float)($alloc->opening_quantity ?? $alloc->quantity);
+                                                if ($val <= 0 && ($recordedOpeningQty ?? 0) > 0 && count($allocsToShow) === 1) {
+                                                    $val = (float)$recordedOpeningQty;
+                                                }
                                                 $displayQty = ($ppp > 1) ? ($val / $ppp) : $val;
                                                 $locKey = $alloc->warehouse_id ? ('wh_' . $alloc->warehouse_id) : 'shop';
                                                 $locSerials = $existingSerials[$locKey] ?? [];
                                                 $intQty = (int)$displayQty;
                                                 $enteredCount = count($locSerials);
                                             @endphp
-                                            <input type="number" class="alloc-qty-input text-end" step="0.01" min="0" placeholder="0.00" value="{{ $displayQty > 0 ? (float)$displayQty : '' }}" oninput="handleQtyInput(this)">
+                                            <input type="number" class="alloc-qty-input text-end" step="0.01" min="0" placeholder="0.00" value="{{ $displayQty > 0 ? (float)$displayQty : '' }}" oninput="handleQtyInput(this)" required>
                                             <span class="tbl-addon">{{ $product->unit?->name ?? 'Carton' }}</span>
                                         </div>
                                         @if($product->isSerial())
@@ -969,7 +975,11 @@
                                         </td>
                                         <td rowspan="1" class="shared-field-opening">
                                             @php
-                                                $displayOpening = ($ppp > 1) ? ($currentStock / $ppp) : $currentStock;
+                                                $totAlloc = (float)$allocsToShow->sum(fn($a) => (float)($a->opening_quantity ?? $a->quantity));
+                                                if ($totAlloc <= 0 && ($recordedOpeningQty ?? 0) > 0) {
+                                                    $totAlloc = (float)$recordedOpeningQty;
+                                                }
+                                                $displayOpening = ($ppp > 1) ? ($totAlloc / $ppp) : $totAlloc;
                                             @endphp
                                             <input type="number" step="0.01" id="opening_qty" name="opening_qty" class="tbl-input-readonly text-end" value="{{ (float)$displayOpening }}" readonly>
                                             <input type="hidden" id="carton_qty" name="carton_qty" value="{{ (float)$displayOpening }}">
@@ -1014,10 +1024,12 @@
                                     <div class="tbl-input-group">
                                         @php
                                             $fallbackSerials = $existingSerials['shop'] ?? [];
-                                            $fallbackIntQty = (int)$displayCurrentStock;
+                                            $fallbackVal = ($recordedOpeningQty ?? 0) > 0 ? (float)$recordedOpeningQty : $currentStock;
+                                            $fallbackDisplay = ($ppp > 1) ? ($fallbackVal / $ppp) : $fallbackVal;
+                                            $fallbackIntQty = (int)$fallbackDisplay;
                                             $fallbackEnteredCount = count($fallbackSerials);
                                         @endphp
-                                        <input type="number" class="alloc-qty-input text-end" step="0.01" min="0" placeholder="0.00" value="{{ ((float)($product->piece_per_pack ?? 1) > 1 ? ($currentStock / (float)$product->piece_per_pack) : $currentStock) > 0 ? (float)((float)($product->piece_per_pack ?? 1) > 1 ? ($currentStock / (float)$product->piece_per_pack) : $currentStock) : '' }}" oninput="handleQtyInput(this)">
+                                        <input type="number" class="alloc-qty-input text-end" step="0.01" min="0" placeholder="0.00" value="{{ $fallbackDisplay > 0 ? (float)$fallbackDisplay : '' }}" oninput="handleQtyInput(this)" required>
                                         <span class="tbl-addon">{{ $product->unit?->name ?? 'Carton' }}</span>
                                     </div>
                                     @if($product->isSerial())
@@ -1045,8 +1057,8 @@
                                     <input type="number" step="0.01" min="0" id="alert_qty" name="alert_qty" class="tbl-input-clean text-center" value="{{ (float)($product->alert_quantity ?? 0) > 0 ? (float)$product->alert_quantity : '' }}" placeholder="0" oninput="updateSummaryCards()">
                                 </td>
                                 <td>
-                                    <input type="number" step="0.01" id="opening_qty" name="opening_qty" class="tbl-input-readonly text-end" value="{{ (float)$displayCurrentStock }}" readonly>
-                                    <input type="hidden" id="carton_qty" name="carton_qty" value="{{ (float)$displayCurrentStock }}">
+                                    <input type="number" step="0.01" id="opening_qty" name="opening_qty" class="tbl-input-readonly text-end" value="{{ (float)$fallbackDisplay }}" readonly>
+                                    <input type="hidden" id="carton_qty" name="carton_qty" value="{{ (float)$fallbackDisplay }}">
                                 </td>
                                 <td style="text-align: center;">
                                     <span class="badge" style="background: #ecfdf5; color: #047857; font-weight: 800; padding: 4px 10px; border-radius: 6px;">Active</span>
@@ -1786,6 +1798,17 @@ $(document).ready(function() {
                 icon: 'error',
                 title: 'Invalid Pricing',
                 text: 'Retail price cannot be strictly less than Wholesale price.',
+                confirmButtonColor: '#0284c7'
+            });
+            return;
+        }
+
+        var totalOpening = parseFloat($('#opening_qty').val()) || 0;
+        if (totalOpening <= 0) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Quantity Required',
+                text: 'Opening stock quantity must be greater than zero. If you wish to delete/reset opening stock, please use the Delete button.',
                 confirmButtonColor: '#0284c7'
             });
             return;

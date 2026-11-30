@@ -2691,7 +2691,7 @@ public function searchProductsForSalebypagination(Request $request)
                                 ->where('product_id', $productId)
                                 ->where('branch_id', $branchId)
                                 ->where('variant_id', $vId)
-                                ->whereNotIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK'])
+                                ->whereNotIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'OPENING_DELETE', 'STOCK_RESTORE'])
                                 ->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")
                                 ->value('net') ?? 0);
 
@@ -2724,7 +2724,7 @@ public function searchProductsForSalebypagination(Request $request)
                         $netNonOpening = (float) (DB::table('stock_movements')
                             ->where('product_id', $productId)
                             ->where('branch_id', $branchId)
-                            ->whereNotIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK'])
+                            ->whereNotIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'OPENING_DELETE', 'STOCK_RESTORE'])
                             ->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")
                             ->value('net') ?? 0);
 
@@ -2871,6 +2871,26 @@ public function searchProductsForSalebypagination(Request $request)
             }
         }
 
+        // Fetch existing opening movement to get the recorded stock date and opening qty
+        $existingOpeningMovement = StockMovement::where('product_id', $id)
+            ->where('branch_id', $selectedBranchId)
+            ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'STOCK_RESTORE'])
+            ->where('type', 'in')
+            ->when($selectedVariant, fn($q) => $q->where('variant_id', $selectedVariant->id))
+            ->orderBy('id', 'desc')
+            ->first();
+
+        $existingStockDate = $existingOpeningMovement
+            ? Carbon::parse($existingOpeningMovement->created_at)->format('Y-m-d')
+            : ($product->updated_at ? Carbon::parse($product->updated_at)->format('Y-m-d') : date('Y-m-d'));
+
+        $recordedOpeningQty = 0;
+        if ($existingOpeningMovement) {
+            $recordedOpeningQty = (float) $existingOpeningMovement->qty;
+        } elseif ((float)($product->initial_stock ?? 0) > 0) {
+            $recordedOpeningQty = (float) $product->initial_stock;
+        }
+
         // Current warehouse allocations for the SELECTED branch (and variant if applicable)
         $rawAllocsQuery = DB::table('warehouse_stocks')
             ->where('product_id', $id)
@@ -2882,14 +2902,28 @@ public function searchProductsForSalebypagination(Request $request)
         }
         $rawAllocs = $rawAllocsQuery->get();
 
-        // Group by warehouse_id (or null for shop) so each location has exactly 1 row
+        // Group by warehouse_id (or null for shop) and resolve original opening allocation
         $currentAllocs = $rawAllocs->groupBy(function($item) {
             return $item->warehouse_id ?: 'shop';
-        })->map(function($group) {
+        })->map(function($group) use ($id, $selectedBranchId, $selectedVariant) {
             $first = clone $group->first();
-            $first->quantity = $group->sum('quantity');
+            $liveQty = (float) $group->sum('quantity');
+            $first->live_quantity = $liveQty;
+
+            $delta = $this->getWarehouseNonOpeningDelta($id, $selectedBranchId, $first->warehouse_id, $selectedVariant?->id);
+            $calculatedOpening = max(0, $liveQty - $delta);
+            $first->opening_quantity = $calculatedOpening > 0 ? $calculatedOpening : $liveQty;
+            $first->quantity = $first->opening_quantity;
             return $first;
         })->values();
+
+        // If we have a recorded opening qty, prioritize matching it
+        if ($recordedOpeningQty > 0 && $currentAllocs->isNotEmpty()) {
+            if ($currentAllocs->count() === 1 || (float)$currentAllocs->sum('quantity') <= 0) {
+                $currentAllocs->first()->quantity = $recordedOpeningQty;
+                $currentAllocs->first()->opening_quantity = $recordedOpeningQty;
+            }
+        }
 
         // 1. Fetch warehouses belonging to the selected branch + any allocated warehouses
         $branchWarehouses = \App\Models\Warehouse::whereHas('branches', function($q) use ($selectedBranchId) {
@@ -2961,22 +2995,11 @@ public function searchProductsForSalebypagination(Request $request)
             }
         }
 
-        // Fetch existing opening movement to get the recorded stock date
-        $existingOpeningMovement = StockMovement::where('product_id', $id)
-            ->where('branch_id', $selectedBranchId)
-            ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK'])
-            ->when($selectedVariant, fn($q) => $q->where('variant_id', $selectedVariant->id))
-            ->orderBy('id', 'desc')
-            ->first();
-
-        $existingStockDate = $existingOpeningMovement
-            ? Carbon::parse($existingOpeningMovement->created_at)->format('Y-m-d')
-            : ($product->updated_at ? Carbon::parse($product->updated_at)->format('Y-m-d') : date('Y-m-d'));
-
         return view('admin_panel.product.opening-stock-edit', compact(
             'product', 'selectedVariant', 'isSuperAdmin', 'allBranches', 'availableBranches',
             'warehouses', 'currentAllocs', 'currentStock', 'selectedBranchId',
-            'selectedBranch', 'globalStockSummary', 'existingSerials', 'existingStockDate'
+            'selectedBranch', 'globalStockSummary', 'existingSerials', 'existingStockDate',
+            'recordedOpeningQty'
         ));
     }
 
@@ -3027,7 +3050,8 @@ public function searchProductsForSalebypagination(Request $request)
         $oldOpeningQuery = DB::table('stock_movements')
             ->where('product_id', $id)
             ->where('branch_id', $branchId)
-            ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ']);
+            ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'STOCK_RESTORE'])
+            ->where('type', 'in');
         if ($variantId) {
             $oldOpeningQuery->where('variant_id', $variantId);
         }
@@ -3035,6 +3059,27 @@ public function searchProductsForSalebypagination(Request $request)
 
         if ($oldOpeningQty <= 0 && !$variantId) {
             $oldOpeningQty = (float) ($product->initial_stock ?? 0);
+        }
+
+        // Safety Protection: If new quantity is 0 or less but product already had opening stock,
+        // retain the existing opening stock so editing date/price never wipes out stock!
+        if ($newPieces <= 0 && $oldOpeningQty > 0) {
+            $newPieces = $oldOpeningQty;
+            $newQty    = $multiplier > 1 ? ($newPieces / $multiplier) : $newPieces;
+        }
+
+        // If allocData is empty but we have opening pieces, ensure fallback location allocation
+        if (empty($allocData) && $newPieces > 0) {
+            $existingWs = DB::table('warehouse_stocks')
+                ->where('product_id', $id)
+                ->where('branch_id', $branchId)
+                ->first();
+            $allocData[] = [
+                'location_type' => ($existingWs && $existingWs->warehouse_id) ? 'warehouse' : 'shop',
+                'warehouse_id'  => $existingWs ? $existingWs->warehouse_id : null,
+                'variant_id'    => $variantId,
+                'quantity'      => $multiplier > 1 ? ($newPieces / $multiplier) : $newPieces,
+            ];
         }
 
         $delta = $newPieces - $oldOpeningQty;
@@ -3077,7 +3122,7 @@ public function searchProductsForSalebypagination(Request $request)
                         ->where('product_id', $id)
                         ->where('branch_id', $branchId)
                         ->where('variant_id', $vId)
-                        ->whereNotIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK'])
+                        ->whereNotIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'OPENING_DELETE', 'STOCK_RESTORE'])
                         ->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")
                         ->value('net') ?? 0);
 
@@ -3110,7 +3155,7 @@ public function searchProductsForSalebypagination(Request $request)
                 $netNonOpening = (float) (DB::table('stock_movements')
                     ->where('product_id', $id)
                     ->where('branch_id', $branchId)
-                    ->whereNotIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK'])
+                    ->whereNotIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'OPENING_DELETE', 'STOCK_RESTORE'])
                     ->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")
                     ->value('net') ?? 0);
 
@@ -3134,7 +3179,7 @@ public function searchProductsForSalebypagination(Request $request)
             // Update or create the primary OPENING stock movement (scoped to variant if variantId exists)
             $existingOpeningQuery = StockMovement::where('product_id', $id)
                 ->where('branch_id', $branchId)
-                ->where('ref_type', 'OPENING');
+                ->whereIn('ref_type', ['OPENING', 'STOCK_RESTORE']);
             if ($variantId) {
                 $existingOpeningQuery->where('variant_id', $variantId);
             } elseif (!empty($varTotals)) {
@@ -3149,6 +3194,7 @@ public function searchProductsForSalebypagination(Request $request)
                     $existingOpening->update([
                         'qty'        => $newPieces,
                         'type'       => 'in',
+                        'ref_type'   => 'OPENING',
                         'note'       => 'Opening stock entry',
                         'created_at' => $stockDateTime,
                         'updated_at' => $stockDateTime,
