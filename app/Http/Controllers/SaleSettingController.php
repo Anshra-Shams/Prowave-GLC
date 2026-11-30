@@ -82,10 +82,11 @@ class SaleSettingController extends Controller
     public function updateCustomerNameFormat(Request $request)
     {
         $request->validate([
-            'format'             => 'nullable|in:both,urdu,english',
-            'pcs_format'         => 'nullable|in:pcs,number',
-            'invoice_title_type' => 'nullable|in:invoice,estimate',
-            'invoice_no_format'  => 'nullable|in:full,number',
+            'format'                    => 'nullable|in:both,urdu,english',
+            'pcs_format'                => 'nullable|in:pcs,number',
+            'invoice_title_type'        => 'nullable|in:invoice,estimate',
+            'invoice_no_format'         => 'nullable|in:full,number',
+            'invoice_price_rate_format' => 'nullable|in:both,price_only',
         ]);
 
         $settings = SaleSetting::getSettings();
@@ -102,18 +103,22 @@ class SaleSettingController extends Controller
         if ($request->filled('invoice_no_format')) {
             $updates['invoice_no_format'] = $request->input('invoice_no_format');
         }
+        if ($request->filled('invoice_price_rate_format')) {
+            $updates['invoice_price_rate_format'] = $request->input('invoice_price_rate_format');
+        }
 
         if (!empty($updates)) {
             $settings->update($updates);
         }
 
         return response()->json([
-            'success'            => true,
-            'message'            => 'Display format updated successfully.',
-            'format'             => $settings->invoice_customer_name_format,
-            'pcs_format'         => $settings->invoice_pcs_format,
-            'invoice_title_type' => $settings->invoice_title_type ?? 'invoice',
-            'invoice_no_format'  => $settings->invoice_no_format ?? 'full',
+            'success'                   => true,
+            'message'                   => 'Display format updated successfully.',
+            'format'                    => $settings->invoice_customer_name_format,
+            'pcs_format'                => $settings->invoice_pcs_format,
+            'invoice_title_type'        => $settings->invoice_title_type ?? 'invoice',
+            'invoice_no_format'         => $settings->invoice_no_format ?? 'full',
+            'invoice_price_rate_format' => $settings->invoice_price_rate_format ?? 'both',
         ]);
     }
 }

@@ -139,6 +139,13 @@ body {
     font-size: 15px !important;
 }
 
+.invoice-table.hide-rate .col-rate {
+    display: none !important;
+}
+.invoice-table.hide-rate .col-desc-header {
+    width: 58% !important;
+}
+
 .item-desc-eng {
     font-weight: 700;
     font-size: 13px;
@@ -372,6 +379,13 @@ body {
         border: 2px solid #000000 !important;
         font-weight: 800 !important;
         -webkit-text-stroke: 0.25px #000000 !important;
+    }
+
+    .invoice-table.hide-rate .col-rate {
+        display: none !important;
+    }
+    .invoice-table.hide-rate .col-desc-header {
+        width: 58% !important;
     }
 
     .item-desc-eng {
@@ -648,6 +662,7 @@ $balanceDue = $grandTotal - $totalReceived;
             $settings = $settings ?? \App\Models\SaleSetting::getSettings();
             $titleType = $settings->invoice_title_type ?? 'invoice';
             $noFormat = $settings->invoice_no_format ?? 'full';
+            $rateFormat = $settings->invoice_price_rate_format ?? 'both';
 
             $titleDisplay = ($titleType === 'estimate') ? 'ESTIMATE BILL' : 'INVOICE';
 
@@ -732,13 +747,13 @@ $balanceDue = $grandTotal - $totalReceived;
         </div>
 
         {{-- MAIN ITEMS TABLE --}}
-        <table class="invoice-table">
+        <table class="invoice-table {{ ($rateFormat ?? 'both') === 'price_only' ? 'hide-rate' : '' }}" id="invoiceItemsTable">
             <thead>
                 <tr>
                     <th style="width: 13%;">رقم</th>
                     <th style="width: 11%;">قیمت</th>
-                    <th style="width: 11%;">ریٹ</th>
-                    <th style="width: 47%;">تفصیل</th>
+                    <th class="col-rate" style="width: 11%;">ریٹ</th>
+                    <th class="col-desc-header" style="width: 47%;">تفصیل</th>
                     <th style="width: 13%;">تعداد</th>
                     <th style="width: 5%;">سیریل</th>
                 </tr>
@@ -790,7 +805,7 @@ $balanceDue = $grandTotal - $totalReceived;
                     <td style="text-align: center; font-weight: 800; font-size: 15px; color: #000;">
                         {{ $unitPriceDisplay }}
                     </td>
-                    <td style="text-align: center; font-weight: 800; font-size: 15px; color: #000;">
+                    <td class="col-rate" style="text-align: center; font-weight: 800; font-size: 15px; color: #000;">
                         {{ $rateDisplay }}
                     </td>
                     <td style="direction: rtl; text-align: right; padding: 6px 10px;">
@@ -1045,6 +1060,40 @@ $balanceDue = $grandTotal - $totalReceived;
                         </label>
                     </div>
                 </div>
+
+                <hr class="my-3">
+
+                {{-- 5. PRICE & RATE DISPLAY STYLE (قیمت اور ریٹ) --}}
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <h6 class="fw-bold text-dark mb-0" style="font-size: 0.85rem;">
+                        <i class="fas fa-tags text-warning me-1"></i> Price & Rate Display / قیمت اور ریٹ
+                    </h6>
+                </div>
+                <p class="text-muted mb-2" style="font-size: 0.78rem;">
+                    انوائس میں "قیمت" اور "ریٹ" دونوں کالم شو ہوں یا صرف "قیمت":
+                </p>
+
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="d-flex align-items-center gap-2 p-2 bg-white rounded border shadow-sm h-100 mb-0" style="cursor: pointer;">
+                            <input class="form-check-input mt-0 flex-shrink-0" type="radio" name="price_rate_format_choice" value="both" {{ ($rateFormat ?? 'both') === 'both' ? 'checked' : '' }} style="transform: scale(1.1);">
+                            <div class="flex-grow-1">
+                                <div class="fw-bold text-dark" style="font-size: 0.82rem;">Both (قیمت + ریٹ)</div>
+                                <div class="text-muted" style="font-size: 0.73rem;">دونوں شو ہوں (Default)</div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="col-6">
+                        <label class="d-flex align-items-center gap-2 p-2 bg-white rounded border shadow-sm h-100 mb-0" style="cursor: pointer;">
+                            <input class="form-check-input mt-0 flex-shrink-0" type="radio" name="price_rate_format_choice" value="price_only" {{ ($rateFormat ?? '') === 'price_only' ? 'checked' : '' }} style="transform: scale(1.1);">
+                            <div class="flex-grow-1">
+                                <div class="fw-bold text-dark" style="font-size: 0.82rem;">Price Only (صرف قیمت)</div>
+                                <div class="text-muted" style="font-size: 0.73rem;">ریٹ کالم چھپ جائے گا</div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer bg-light py-2 px-3 d-flex justify-content-between">
                 <button type="button" class="btn btn-secondary btn-sm px-3" data-bs-dismiss="modal" data-dismiss="modal">Cancel</button>
@@ -1160,11 +1209,16 @@ window.exportPDF = function() {
 };
 
 window.exportCSV = function () {
-    var rows = [['رقم (Amount)', 'قیمت (Price)', 'ریٹ (Rate)', 'تفصیل (Details)', 'تعداد (Qty)']];
+    var isRateHidden = $('#invoiceItemsTable').hasClass('hide-rate');
+    var headerRow = isRateHidden
+        ? ['رقم (Amount)', 'قیمت (Price)', 'تفصیل (Details)', 'تعداد (Qty)']
+        : ['رقم (Amount)', 'قیمت (Price)', 'ریٹ (Rate)', 'تفصیل (Details)', 'تعداد (Qty)'];
+    var rows = [headerRow];
     
     $('.invoice-table tbody tr').each(function () {
         var cells = [];
         $(this).find('td').each(function () {
+            if ($(this).hasClass('col-rate') && isRateHidden) return;
             var text = $(this).text().trim().replace(/\s+/g, ' ').replace(/"/g, '""');
             cells.push('"' + text + '"');
         });
@@ -1191,6 +1245,7 @@ $('#btnSaveNameFormat').on('click', function() {
     var selectedPcsFormat = $('input[name="pcs_format_choice"]:checked').val() || 'pcs';
     var selectedTitleType = $('input[name="invoice_title_choice"]:checked').val() || 'invoice';
     var selectedNoFormat = $('input[name="invoice_no_format_choice"]:checked').val() || 'full';
+    var selectedPriceRateFormat = $('input[name="price_rate_format_choice"]:checked').val() || 'both';
     var originalHtml = $btn.html();
 
     $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Saving...');
@@ -1203,6 +1258,7 @@ $('#btnSaveNameFormat').on('click', function() {
             pcs_format: selectedPcsFormat,
             invoice_title_type: selectedTitleType,
             invoice_no_format: selectedNoFormat,
+            invoice_price_rate_format: selectedPriceRateFormat,
             _token: "{{ csrf_token() }}"
         },
         dataType: 'json',
@@ -1236,6 +1292,13 @@ $('#btnSaveNameFormat').on('click', function() {
             var newInvNo = $invNoTarget.attr('data-' + selectedNoFormat);
             if (newInvNo) {
                 $invNoTarget.text(newInvNo);
+            }
+
+            // Update DOM immediately for Price & Rate columns
+            if (selectedPriceRateFormat === 'price_only') {
+                $('#invoiceItemsTable').addClass('hide-rate');
+            } else {
+                $('#invoiceItemsTable').removeClass('hide-rate');
             }
 
             // Close modal safely (supports BS4 & BS5)

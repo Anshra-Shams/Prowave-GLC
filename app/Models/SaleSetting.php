@@ -34,6 +34,7 @@ class SaleSetting extends Model
         'invoice_pcs_format',
         'invoice_title_type',
         'invoice_no_format',
+        'invoice_price_rate_format',
         'show_received_account',
         'show_delivery_remaining_qty',
     ];
@@ -53,7 +54,13 @@ class SaleSetting extends Model
         'invoice_pcs_format' => 'string',
         'invoice_title_type' => 'string',
         'invoice_no_format' => 'string',
+        'invoice_price_rate_format' => 'string',
     ];
+
+    public function getInvoicePriceRateFormatAttribute($value)
+    {
+        return $value ?: 'both';
+    }
 
     /**
      * Get or create default settings singleton row
@@ -84,6 +91,7 @@ class SaleSetting extends Model
             'invoice_pcs_format' => 'pcs',
             'invoice_title_type' => 'invoice',
             'invoice_no_format' => 'full',
+            'invoice_price_rate_format' => 'both',
             'show_received_account' => false,
             'show_delivery_remaining_qty' => true,
         ]);
