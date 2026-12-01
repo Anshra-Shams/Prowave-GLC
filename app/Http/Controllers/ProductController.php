@@ -2695,7 +2695,7 @@ public function searchProductsForSalebypagination(Request $request)
                                 ->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")
                                 ->value('net') ?? 0);
 
-                            $actualVarStock = max(0, $vQty + $netNonOpening);
+                            $actualVarStock = $vQty + $netNonOpening;
 
                             $stk = Stock::where('product_id', $productId)
                                 ->where('branch_id', $branchId)
@@ -2728,7 +2728,7 @@ public function searchProductsForSalebypagination(Request $request)
                             ->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")
                             ->value('net') ?? 0);
 
-                        $actualStock = max(0, $openingPieces + $netNonOpening);
+                        $actualStock = $openingPieces + $netNonOpening;
 
                         $stockRecord = Stock::where('product_id', $productId)->where('branch_id', $branchId)->first();
                         if ($stockRecord) {
@@ -3126,7 +3126,7 @@ public function searchProductsForSalebypagination(Request $request)
                         ->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")
                         ->value('net') ?? 0);
 
-                    $actualVarStock = max(0, $vQty + $netNonOpening);
+                    $actualVarStock = $vQty + $netNonOpening;
 
                     $stk = Stock::where('product_id', $id)
                         ->where('branch_id', $branchId)
@@ -3159,7 +3159,7 @@ public function searchProductsForSalebypagination(Request $request)
                     ->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")
                     ->value('net') ?? 0);
 
-                $actualStock = max(0, $newPieces + $netNonOpening);
+                $actualStock = $newPieces + $netNonOpening;
 
                 $stockRecord = Stock::where('product_id', $id)->where('branch_id', $branchId)->whereNull('variant_id')->first();
                 if ($stockRecord) {
@@ -3460,7 +3460,7 @@ public function searchProductsForSalebypagination(Request $request)
             $locationDelta = $this->getWarehouseNonOpeningDelta($productId, $branchId, $whId, $vId);
 
             // Live warehouse quantity = Target Allocated Opening + Non-Opening transactions for this specific location
-            $liveQty = max(0, $targetQty + $locationDelta);
+            $liveQty = $targetQty + $locationDelta;
 
             $q = DB::table('warehouse_stocks')
                 ->where('branch_id', $branchId)
@@ -3526,7 +3526,7 @@ public function searchProductsForSalebypagination(Request $request)
             $wsVarId = $ws->variant_id ? (int) $ws->variant_id : null;
             $nonOpeningQty = $this->getWarehouseNonOpeningDelta($productId, $branchId, $wsWhId, $wsVarId);
 
-            if ($nonOpeningQty > 0) {
+            if (abs($nonOpeningQty) > 0.0001) {
                 DB::table('warehouse_stocks')
                     ->where('id', $ws->id)
                     ->update([
@@ -3554,7 +3554,7 @@ public function searchProductsForSalebypagination(Request $request)
             foreach ($variantSums as $vs) {
                 Stock::updateOrCreate(
                     ['product_id' => $productId, 'branch_id' => $branchId, 'variant_id' => $vs->variant_id],
-                    ['qty' => max(0, (float)$vs->total_qty), 'reserved_qty' => 0]
+                    ['qty' => (float)$vs->total_qty, 'reserved_qty' => 0]
                 );
             }
         } else {
@@ -3566,7 +3566,7 @@ public function searchProductsForSalebypagination(Request $request)
 
             Stock::updateOrCreate(
                 ['product_id' => $productId, 'branch_id' => $branchId, 'variant_id' => null],
-                ['qty' => max(0, $totalWhLive), 'reserved_qty' => 0]
+                ['qty' => $totalWhLive, 'reserved_qty' => 0]
             );
         }
     }
@@ -3633,7 +3633,7 @@ public function searchProductsForSalebypagination(Request $request)
                 foreach ($whStocks as $ws) {
                     $wsWhId = $ws->warehouse_id ? (int) $ws->warehouse_id : null;
                     $wsVarId = $ws->variant_id ? (int) $ws->variant_id : null;
-                    $nonOpeningQty = max(0, $this->getWarehouseNonOpeningDelta($id, $branchId, $wsWhId, $wsVarId));
+                    $nonOpeningQty = $this->getWarehouseNonOpeningDelta($id, $branchId, $wsWhId, $wsVarId);
                     $totalRemainingBranchStock += $nonOpeningQty;
 
                     DB::table('warehouse_stocks')
@@ -3658,7 +3658,7 @@ public function searchProductsForSalebypagination(Request $request)
                 if ($branchStock) {
                     $newStockQty = $whStocks->isNotEmpty()
                         ? $totalRemainingBranchStock
-                        : max(0, (float) $branchStock->qty - $openingMovementQty);
+                        : ((float) $branchStock->qty - $openingMovementQty);
                     DB::table('stocks')
                         ->where('id', $branchStock->id)
                         ->update([
