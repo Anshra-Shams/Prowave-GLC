@@ -3502,11 +3502,6 @@ public function searchProductsForSalebypagination(Request $request)
             }
         }
 
-        // ══════════════════════════════════════════════════════════════
-        // Ensure Total Synchronization between stocks and warehouse_stocks
-        // ══════════════════════════════════════════════════════════════
-        // warehouse_stocks is the detail table calculated from specific transactions.
-        // Update stocks (summary table) so branch live stock equals the sum of warehouse live stocks.
         $hasVariantAllocations = DB::table('warehouse_stocks')
             ->where('product_id', $productId)
             ->where('branch_id', $branchId)
@@ -3514,11 +3509,44 @@ public function searchProductsForSalebypagination(Request $request)
             ->whereNotNull('variant_id')
             ->exists();
 
+        // Preserve non-opening stock (purchases, sales, returns, transfers) on un-selected warehouses;
+        // only delete rows that have zero remaining non-opening stock.
+        $unselectedQuery = DB::table('warehouse_stocks')
+            ->where('product_id', $productId)
+            ->where('branch_id', $branchId)
+            ->whereNotIn('id', $savedIds);
+        if ($hasVariantAllocations) {
+            $updatedVarIds = array_filter(array_column($grouped, 'variant_id'));
+            if (!empty($updatedVarIds)) {
+                $unselectedQuery->whereIn('variant_id', $updatedVarIds);
+            }
+        }
+        foreach ($unselectedQuery->get() as $ws) {
+            $wsWhId = $ws->warehouse_id ? (int) $ws->warehouse_id : null;
+            $wsVarId = $ws->variant_id ? (int) $ws->variant_id : null;
+            $nonOpeningQty = $this->getWarehouseNonOpeningDelta($productId, $branchId, $wsWhId, $wsVarId);
+
+            if ($nonOpeningQty > 0) {
+                DB::table('warehouse_stocks')
+                    ->where('id', $ws->id)
+                    ->update([
+                        'quantity'   => $nonOpeningQty,
+                        'updated_at' => $now,
+                    ]);
+            } else {
+                DB::table('warehouse_stocks')->where('id', $ws->id)->delete();
+            }
+        }
+
+        // ══════════════════════════════════════════════════════════════
+        // Ensure Total Synchronization between stocks and warehouse_stocks
+        // ══════════════════════════════════════════════════════════════
+        // Update stocks (summary table) so branch live stock equals the sum of ALL warehouse live stocks.
         if ($hasVariantAllocations) {
             $variantSums = DB::table('warehouse_stocks')
                 ->where('product_id', $productId)
                 ->where('branch_id', $branchId)
-                ->whereIn('id', $savedIds)
+                ->whereNotNull('variant_id')
                 ->groupBy('variant_id')
                 ->select('variant_id', DB::raw('SUM(quantity) as total_qty'))
                 ->get();
@@ -3533,7 +3561,7 @@ public function searchProductsForSalebypagination(Request $request)
             $totalWhLive = (float) DB::table('warehouse_stocks')
                 ->where('product_id', $productId)
                 ->where('branch_id', $branchId)
-                ->whereIn('id', $savedIds)
+                ->whereNull('variant_id')
                 ->sum('quantity');
 
             Stock::updateOrCreate(
@@ -3541,19 +3569,6 @@ public function searchProductsForSalebypagination(Request $request)
                 ['qty' => max(0, $totalWhLive), 'reserved_qty' => 0]
             );
         }
-
-        // Delete any warehouse_stocks for this product and branch that were removed by the user
-        $delQuery = DB::table('warehouse_stocks')
-            ->where('product_id', $productId)
-            ->where('branch_id', $branchId)
-            ->whereNotIn('id', $savedIds);
-        if ($hasVariantAllocations) {
-            $updatedVarIds = array_filter(array_column($grouped, 'variant_id'));
-            if (!empty($updatedVarIds)) {
-                $delQuery->whereIn('variant_id', $updatedVarIds);
-            }
-        }
-        $delQuery->delete();
     }
 
     /**
@@ -3601,7 +3616,35 @@ public function searchProductsForSalebypagination(Request $request)
                     throw new \Exception("Is product ka koi opening stock nahi hai. Iska stock purchases ya transfers se aya hai aur yahan se delete nahi kiya ja sakta.");
                 }
 
-                // 2. Decrement branch stock in stocks table
+                // 2. Recalculate each warehouse's stock to ONLY its non-opening delta
+                //    (purchases, sales, returns, transfers). Any opening stock is removed
+                //    only from the warehouse(s) that held it; purchase/sale stock is untouched.
+                $whStocksQuery = DB::table('warehouse_stocks')
+                    ->where('product_id', $id)
+                    ->where('branch_id', $branchId);
+                if ($variantId) {
+                    $whStocksQuery->where('variant_id', $variantId);
+                } else {
+                    $whStocksQuery->whereNull('variant_id');
+                }
+                $whStocks = $whStocksQuery->get();
+
+                $totalRemainingBranchStock = 0.0;
+                foreach ($whStocks as $ws) {
+                    $wsWhId = $ws->warehouse_id ? (int) $ws->warehouse_id : null;
+                    $wsVarId = $ws->variant_id ? (int) $ws->variant_id : null;
+                    $nonOpeningQty = max(0, $this->getWarehouseNonOpeningDelta($id, $branchId, $wsWhId, $wsVarId));
+                    $totalRemainingBranchStock += $nonOpeningQty;
+
+                    DB::table('warehouse_stocks')
+                        ->where('id', $ws->id)
+                        ->update([
+                            'quantity'   => $nonOpeningQty,
+                            'updated_at' => now(),
+                        ]);
+                }
+
+                // 3. Sync branch stock in stocks table
                 $branchStockQuery = DB::table('stocks')
                     ->where('product_id', $id)
                     ->where('branch_id', $branchId);
@@ -3613,38 +3656,13 @@ public function searchProductsForSalebypagination(Request $request)
                 $branchStock = $branchStockQuery->first();
 
                 if ($branchStock) {
-                    $newStockQty = max(0, (float) $branchStock->qty - $openingMovementQty);
+                    $newStockQty = $whStocks->isNotEmpty()
+                        ? $totalRemainingBranchStock
+                        : max(0, (float) $branchStock->qty - $openingMovementQty);
                     DB::table('stocks')
                         ->where('id', $branchStock->id)
                         ->update([
                             'qty'        => $newStockQty,
-                            'updated_at' => now(),
-                        ]);
-                }
-
-                // 3. Deduct ONLY opening stock from warehouse_stocks (DO NOT delete purchase stock rows!)
-                $remainingToDeduct = $openingMovementQty;
-                $whStocksQuery = DB::table('warehouse_stocks')
-                    ->where('product_id', $id)
-                    ->where('branch_id', $branchId);
-                if ($variantId) {
-                    $whStocksQuery->where('variant_id', $variantId);
-                }
-                $whStocks = $whStocksQuery->orderBy('quantity', 'desc')->get();
-
-                foreach ($whStocks as $ws) {
-                    if ($remainingToDeduct <= 0) break;
-                    $currentQty = (float) $ws->quantity;
-                    if ($currentQty <= 0) continue;
-
-                    $deduct = min($currentQty, $remainingToDeduct);
-                    $newQty = $currentQty - $deduct;
-                    $remainingToDeduct -= $deduct;
-
-                    DB::table('warehouse_stocks')
-                        ->where('id', $ws->id)
-                        ->update([
-                            'quantity'   => $newQty,
                             'updated_at' => now(),
                         ]);
                 }
