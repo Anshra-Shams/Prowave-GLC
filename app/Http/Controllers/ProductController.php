@@ -2603,7 +2603,7 @@ public function searchProductsForSalebypagination(Request $request)
                     // Compute delta against existing opening stock movement
                     $existingOpening = StockMovement::where('product_id', $productId)
                         ->where('branch_id', $branchId)
-                        ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK'])
+                        ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'STOCK_RESTORE'])
                         ->where('type', 'in')
                         ->first();
 
@@ -2625,6 +2625,7 @@ public function searchProductsForSalebypagination(Request $request)
                     DB::table('products')->where('id', $productId)->update(['updated_at' => $stockDateTime]);
 
                     // Single clean OPENING stock movement in base pieces
+                    $keptStoreOpeningId = null;
                     if ($existingOpening) {
                         $existingOpening->update([
                             'qty'        => $openingPieces,
@@ -2634,8 +2635,9 @@ public function searchProductsForSalebypagination(Request $request)
                             'created_at' => $stockDateTime,
                             'updated_at' => $stockDateTime,
                         ]);
+                        $keptStoreOpeningId = $existingOpening->id;
                     } else {
-                        DB::table('stock_movements')->insert([
+                        $keptStoreOpeningId = DB::table('stock_movements')->insertGetId([
                             'product_id'  => $productId,
                             'branch_id'   => $branchId,
                             'type'        => 'in',
@@ -2647,6 +2649,13 @@ public function searchProductsForSalebypagination(Request $request)
                             'updated_at'  => $stockDateTime,
                         ]);
                     }
+                    DB::table('stock_movements')
+                        ->where('product_id', $productId)
+                        ->where('branch_id', $branchId)
+                        ->whereNull('variant_id')
+                        ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'STOCK_RESTORE'])
+                        ->where('id', '!=', $keptStoreOpeningId)
+                        ->delete();
 
                     // Variant-level OPENING stock movements & allocations
                     $varAllocs = [];
@@ -3189,6 +3198,7 @@ public function searchProductsForSalebypagination(Request $request)
             }
             $existingOpening = $existingOpeningQuery->first();
 
+            $keptOpeningId = null;
             if ($existingOpening) {
                 if ($newPieces > 0) {
                     $existingOpening->update([
@@ -3199,11 +3209,12 @@ public function searchProductsForSalebypagination(Request $request)
                         'created_at' => $stockDateTime,
                         'updated_at' => $stockDateTime,
                     ]);
+                    $keptOpeningId = $existingOpening->id;
                 } else {
                     $existingOpening->delete();
                 }
             } elseif ($newPieces > 0) {
-                StockMovement::create([
+                $createdOpening = StockMovement::create([
                     'product_id' => $id,
                     'variant_id' => $variantId ?: (!empty($varTotals) ? array_key_first($varTotals) : null),
                     'branch_id'  => $branchId,
@@ -3215,16 +3226,24 @@ public function searchProductsForSalebypagination(Request $request)
                     'created_at' => $stockDateTime,
                     'updated_at' => $stockDateTime,
                 ]);
+                $keptOpeningId = $createdOpening->id;
             }
 
-            // Remove any old OPENING_ADJ movements for this product and branch
-            $adjQuery = StockMovement::where('product_id', $id)
+            // Remove any duplicate or old OPENING / OPENING_ADJ / INITIAL_STOCK / STOCK_RESTORE movements
+            $dupQuery = StockMovement::where('product_id', $id)
                 ->where('branch_id', $branchId)
-                ->where('ref_type', 'OPENING_ADJ');
-            if ($variantId) {
-                $adjQuery->where('variant_id', $variantId);
+                ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'STOCK_RESTORE']);
+            if ($keptOpeningId) {
+                $dupQuery->where('id', '!=', $keptOpeningId);
             }
-            $adjQuery->delete();
+            if ($variantId) {
+                $dupQuery->where('variant_id', $variantId);
+            } elseif (!empty($varTotals)) {
+                $dupQuery->where('variant_id', array_key_first($varTotals));
+            } else {
+                $dupQuery->whereNull('variant_id');
+            }
+            $dupQuery->delete();
 
             // Adjust warehouse_stocks
             $allocPieces = [];
@@ -3697,7 +3716,7 @@ public function searchProductsForSalebypagination(Request $request)
                 $delMoveQuery = DB::table('stock_movements')
                     ->where('product_id', $id)
                     ->where('branch_id', $branchId)
-                    ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ']);
+                    ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ', 'INITIAL_STOCK', 'STOCK_RESTORE']);
                 if ($variantId) {
                     $delMoveQuery->where('variant_id', $variantId);
                 }
