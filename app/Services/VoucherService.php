@@ -1752,9 +1752,32 @@ class VoucherService
             ->orderByRaw("COALESCE(created_at, '1970-01-01') ASC")
             ->orderBy('id', 'asc')
             ->get();
+
+        // Preload referenced sales to detect any orphaned Sale / Sale Update ledger rows
+        $saleRefIds = $entries
+            ->filter(fn ($e) => in_array($e->transaction_type, ['Sale', 'Sale Update'], true) && is_numeric($e->reference_id))
+            ->map(fn ($e) => (int)$e->reference_id)
+            ->unique()
+            ->values();
+        $salesMap = $saleRefIds->isNotEmpty()
+            ? DB::table('sales')->whereIn('id', $saleRefIds)->get(['id', 'customer_id', 'party_type'])->keyBy('id')
+            : collect();
+
         $running = (float)($customer->opening_balance ?? 0);
 
         foreach ($entries as $entry) {
+            if (in_array($entry->transaction_type, ['Sale', 'Sale Update'], true) && is_numeric($entry->reference_id)) {
+                $saleRow = $salesMap->get((int)$entry->reference_id);
+                if (
+                    !$saleRow
+                    || (int)($saleRow->customer_id ?? 0) !== $customerId
+                    || strtolower((string)($saleRow->party_type ?? 'credit')) !== 'credit'
+                ) {
+                    $entry->delete();
+                    continue;
+                }
+            }
+
             $entry->previous_balance = $running;
             $running = $running + (float)$entry->total_debit - (float)$entry->total_credit;
             $entry->closing_balance = $running;

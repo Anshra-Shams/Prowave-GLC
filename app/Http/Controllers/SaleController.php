@@ -6011,11 +6011,50 @@ public function finddc($invoice)
     }
 
     /**
+     * Heal any orphaned Sale / Sale Update ledger rows for a credit sale's customer
+     * (e.g. if a previous sale was reassigned to another customer before the update fix).
+     */
+    private function syncOrphanedCustomerLedgerIfNeeded(Sale $sale): void
+    {
+        if (!$sale->customer_id || strtolower((string)($sale->party_type ?? 'credit')) !== 'credit') {
+            return;
+        }
+
+        $custId = (int)$sale->customer_id;
+        $saleLedgerRefs = CustomerLedger::where('customer_id', $custId)
+            ->whereIn('transaction_type', ['Sale', 'Sale Update'])
+            ->pluck('reference_id')
+            ->filter(fn ($ref) => is_numeric($ref) && (int)$ref > 0)
+            ->map(fn ($ref) => (int)$ref)
+            ->unique()
+            ->values();
+
+        if ($saleLedgerRefs->isEmpty()) {
+            return;
+        }
+
+        $validCreditSaleCount = DB::table('sales')
+            ->whereIn('id', $saleLedgerRefs)
+            ->where('customer_id', $custId)
+            ->whereRaw("LOWER(COALESCE(party_type, 'credit')) = 'credit'")
+            ->count();
+
+        if ($validCreditSaleCount < $saleLedgerRefs->count()) {
+            DB::transaction(function () use ($custId) {
+                \App\Services\VoucherService::recalculateCustomerLedger($custId);
+            });
+            $sale->refresh();
+        }
+    }
+
+    /**
      * Invoice for Posted Sale (from Sales table)
      * Shows finalized sale data with sale_items
      */
     public function invoiceSale(Sale $sale)
     {
+        $this->syncOrphanedCustomerLedgerIfNeeded($sale);
+
         $sale->load([
             'customer.ledgers',
             'saleItems.product',
@@ -6058,6 +6097,8 @@ public function finddc($invoice)
      */
     public function invoiceA4(Sale $sale)
     {
+        $this->syncOrphanedCustomerLedgerIfNeeded($sale);
+
         $sale->load([
             'customer.ledgers',
             'saleItems.product',
@@ -6076,6 +6117,8 @@ public function finddc($invoice)
 
     public function print2(Sale $sale)
     {
+        $this->syncOrphanedCustomerLedgerIfNeeded($sale);
+
         $sale->load([
             'customer.ledgers',
             'saleItems.product.unit',
