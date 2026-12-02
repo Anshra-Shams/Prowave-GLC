@@ -4134,36 +4134,18 @@ class ReportingController extends Controller
         }
 
         // C. Sales Returns before start_date
-        $saleReturnBeforeQuery = DB::table('sales_returns')
-            ->where('product_code', $product->item_code)
-            ->where('created_at', '<', $startDt);
-        if ($branchId !== 'all' && !empty($branchId)) {
-            $saleReturnBeforeQuery->where(function ($q) use ($branchId) {
-                $q->where('sales_returns.branch_id', $branchId)
-                  ->orWhereExists(function ($sub) use ($branchId) {
-                      $sub->select(DB::raw(1))
-                          ->from('sales')
-                          ->whereColumn('sales.id', 'sales_returns.sale_id')
-                          ->where('sales.branch_id', $branchId);
-                  });
-            });
-        }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
-            $saleReturnBeforeQuery->where(function ($q) use ($warehouseId) {
-                $q->where('sales_returns.warehouse_id', $warehouseId)
-                  ->orWhereExists(function ($sub) use ($warehouseId) {
-                      $sub->select(DB::raw(1))
-                          ->from('sale_items')
-                          ->whereColumn('sale_items.sale_id', 'sales_returns.sale_id')
-                          ->where('sale_items.warehouse_id', $warehouseId);
-                  });
-            });
-        }
+        $srBranchFilter = ($branchId !== 'all' && !empty($branchId)) ? [(int)$branchId] : [];
+        $srWhFilter = ($warehouseId !== 'all' && !empty($warehouseId)) ? (int)$warehouseId : null;
+        $saleReturnBeforeQuery = $this->buildProductSaleReturnQuery($product, $srBranchFilter, $srWhFilter)
+            ->where('sales_returns.created_at', '<', $startDt);
         $saleReturnsBefore = 0;
-        foreach ($saleReturnBeforeQuery->select('sales_returns.qty', 'sales_returns.sale_id', 'sales_returns.unit')->get() as $srb) {
-            $origSaleItem = !empty($srb->sale_id) ? DB::table('sale_items')->where('sale_id', $srb->sale_id)->where('product_id', $productId)->first() : null;
-            $isPcsReturn = $origSaleItem ? (strtolower($origSaleItem->sale_unit ?? '') === 'pcs') : (strtolower($srb->unit ?? '') === 'pcs');
-            $saleReturnsBefore += Product::parseCartonQtyToPieces($srb->qty, $ppp, $isPcsReturn ? 'pcs' : 'ctn');
+        foreach ($saleReturnBeforeQuery->select('sales_returns.*')->get() as $srb) {
+            foreach ($this->extractProductSaleReturnLines($srb, $product, $ppp) as $line) {
+                if ($srWhFilter !== null && (int)($line['warehouse_id'] ?? 0) !== $srWhFilter) {
+                    continue;
+                }
+                $saleReturnsBefore += $line['pieces'];
+            }
         }
 
         // D. Stock Transfers In before start_date
@@ -4633,77 +4615,57 @@ class ReportingController extends Controller
         }
 
         // D. Sales Returns in date range
-        $saleReturnQuery = DB::table('sales_returns')
-            ->where('product_code', $product->item_code)
-            ->whereBetween('created_at', [$startDt, $endDt]);
-        if ($branchId !== 'all' && !empty($branchId)) {
-            $saleReturnQuery->where(function ($q) use ($branchId) {
-                $q->where('sales_returns.branch_id', $branchId)
-                  ->orWhereExists(function ($sub) use ($branchId) {
-                      $sub->select(DB::raw(1))
-                          ->from('sales')
-                          ->whereColumn('sales.id', 'sales_returns.sale_id')
-                          ->where('sales.branch_id', $branchId);
-                  });
-            });
-        }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
-            $saleReturnQuery->where(function ($q) use ($warehouseId) {
-                $q->where('sales_returns.warehouse_id', $warehouseId)
-                  ->orWhereExists(function ($sub) use ($warehouseId) {
-                      $sub->select(DB::raw(1))
-                          ->from('sale_items')
-                          ->whereColumn('sale_items.sale_id', 'sales_returns.sale_id')
-                          ->where('sale_items.warehouse_id', $warehouseId);
-                  });
-            });
-        }
-        foreach ($saleReturnQuery->get() as $sr) {
-            $rawSrQty = (float) $sr->qty;
-            $origSaleItem = !empty($sr->sale_id) ? DB::table('sale_items')->where('sale_id', $sr->sale_id)->where('product_id', $productId)->first() : null;
-            $isPcsReturn = $origSaleItem ? (strtolower($origSaleItem->sale_unit ?? '') === 'pcs') : (strtolower($sr->unit ?? '') === 'pcs');
-            $srPieces = Product::parseCartonQtyToPieces($rawSrQty, $ppp, $isPcsReturn ? 'pcs' : 'ctn');
-            $srTotal = (float) ($sr->per_total > 0 ? $sr->per_total : ($rawSrQty * (float)$sr->per_price));
-            $srPrice = $srPieces > 0 ? ($srTotal / $srPieces) : $costPerPiece;
-
-            // Resolve actual warehouse or shop name
-            $srWhName = 'Shop';
-            if (!empty($sr->warehouse_id)) {
-                $wh = DB::table('warehouses')->where('id', $sr->warehouse_id)->value('warehouse_name');
-                if ($wh) $srWhName = $wh;
-            } elseif (!empty($sr->branch_id)) {
-                $br = DB::table('branches')->where('id', $sr->branch_id)->value('name');
-                if ($br) $srWhName = "{$br} (Shop)";
-            } elseif (!empty($sr->sale_id)) {
-                $srItem = DB::table('sale_items')
-                    ->leftJoin('warehouses', 'sale_items.warehouse_id', '=', 'warehouses.id')
-                    ->leftJoin('branches', 'sale_items.branch_id', '=', 'branches.id')
-                    ->where('sale_items.sale_id', $sr->sale_id)
-                    ->where('sale_items.product_id', $productId)
-                    ->select('warehouses.warehouse_name', 'branches.name as branch_name')
-                    ->first();
-                if ($srItem) {
-                    $srWhName = !empty($srItem->warehouse_name) ? $srItem->warehouse_name : ($srItem->branch_name ? "{$srItem->branch_name} (Shop)" : 'Shop');
+        $saleReturnQuery = $this->buildProductSaleReturnQuery($product, $srBranchFilter, $srWhFilter)
+            ->whereBetween('sales_returns.created_at', [$startDt, $endDt]);
+        foreach ($saleReturnQuery->select('sales_returns.*')->get() as $sr) {
+            foreach ($this->extractProductSaleReturnLines($sr, $product, $ppp) as $line) {
+                if ($srWhFilter !== null && (int)($line['warehouse_id'] ?? 0) !== $srWhFilter) {
+                    continue;
                 }
-            }
 
-            $events[] = [
-                'datetime'      => $sr->created_at,
-                'date'          => date('d-M-Y H:i', strtotime($sr->created_at)),
-                'type'          => !empty($sr->is_direct) ? 'Sale Return (Direct)' : 'Sale Return',
-                'badge'         => 'badge-info',
-                'icon'          => 'fa-undo',
-                'ref_no'        => $sr->reference ?? 'SR',
-                'party'         => $sr->customer ?? 'Customer Return',
-                'warehouse'     => $srWhName,
-                'in_qty'        => $srPieces,
-                'in_price'      => $srPrice,
-                'in_total'      => $srTotal,
-                'out_qty'       => 0,
-                'out_price'     => 0,
-                'out_total'     => 0,
-                'remarks'       => $sr->return_note ?? (!empty($sr->is_direct) ? 'Direct sale return by Customer' : 'Goods returned by Customer'),
-            ];
+                $srPieces = $line['pieces'];
+                $srTotal = $line['total'];
+                $srPrice = $srPieces > 0 ? ($srTotal / $srPieces) : $costPerPiece;
+
+                // Resolve actual warehouse or shop name
+                $srWhName = 'Shop';
+                if (!empty($line['warehouse_id'])) {
+                    $wh = DB::table('warehouses')->where('id', $line['warehouse_id'])->value('warehouse_name');
+                    if ($wh) $srWhName = $wh;
+                } elseif (!empty($sr->branch_id)) {
+                    $br = DB::table('branches')->where('id', $sr->branch_id)->value('name');
+                    if ($br) $srWhName = "{$br} (Shop)";
+                } elseif (!empty($sr->sale_id)) {
+                    $srItem = DB::table('sale_items')
+                        ->leftJoin('warehouses', 'sale_items.warehouse_id', '=', 'warehouses.id')
+                        ->leftJoin('branches', 'sale_items.branch_id', '=', 'branches.id')
+                        ->where('sale_items.sale_id', $sr->sale_id)
+                        ->where('sale_items.product_id', $productId)
+                        ->select('warehouses.warehouse_name', 'branches.name as branch_name')
+                        ->first();
+                    if ($srItem) {
+                        $srWhName = !empty($srItem->warehouse_name) ? $srItem->warehouse_name : ($srItem->branch_name ? "{$srItem->branch_name} (Shop)" : 'Shop');
+                    }
+                }
+
+                $events[] = [
+                    'datetime'      => $sr->created_at,
+                    'date'          => date('d-M-Y H:i', strtotime($sr->created_at)),
+                    'type'          => !empty($sr->is_direct) ? 'Sale Return (Direct)' : 'Sale Return',
+                    'badge'         => 'badge-info',
+                    'icon'          => 'fa-undo',
+                    'ref_no'        => $sr->reference ?? 'SR',
+                    'party'         => $sr->customer ?? 'Customer Return',
+                    'warehouse'     => $srWhName,
+                    'in_qty'        => $srPieces,
+                    'in_price'      => $srPrice,
+                    'in_total'      => $srTotal,
+                    'out_qty'       => 0,
+                    'out_price'     => 0,
+                    'out_total'     => 0,
+                    'remarks'       => $sr->return_note ?? (!empty($sr->is_direct) ? 'Direct sale return by Customer' : 'Goods returned by Customer'),
+                ];
+            }
         }
 
         // E. Purchase Returns in date range
@@ -5168,36 +5130,19 @@ class ReportingController extends Controller
         }
 
         // 4. Sales Returns
-        $srQ = DB::table('sales_returns')
-            ->where('product_code', $product->item_code)
-            ->when(!empty($branchIds), function ($q) use ($branchIds) {
-                $q->where(function ($sub) use ($branchIds) {
-                    $sub->whereIn('sales_returns.branch_id', $branchIds)
-                        ->orWhereExists(function ($ex) use ($branchIds) {
-                            $ex->select(DB::raw(1))->from('sales')
-                               ->whereColumn('sales.id', 'sales_returns.sale_id')
-                               ->whereIn('sales.branch_id', $branchIds);
-                        });
-                });
-            });
-        if ($warehouseId !== null) {
-            $srQ->where(function ($q) use ($warehouseId) {
-                $q->where('sales_returns.warehouse_id', $warehouseId)
-                  ->orWhereExists(function ($sub) use ($warehouseId) {
-                      $sub->select(DB::raw(1))->from('sale_items')
-                          ->whereColumn('sale_items.sale_id', 'sales_returns.sale_id')
-                          ->where('sale_items.warehouse_id', $warehouseId);
-                  });
-            });
-        }
+        $srQ = $this->buildProductSaleReturnQuery($product, $branchIds, $warehouseId);
         $saleReturns = 0.0;
-        foreach ($srQ->select('sales_returns.qty', 'sales_returns.sale_id', 'sales_returns.unit', 'sales_returns.warehouse_id')->get() as $srb) {
-            if ($warehouseId === null && !empty($srb->warehouse_id)) {
-                continue;
+        foreach ($srQ->select('sales_returns.*')->get() as $srb) {
+            foreach ($this->extractProductSaleReturnLines($srb, $product, $ppp) as $line) {
+                if ($warehouseId === null) {
+                    if (!empty($line['warehouse_id'])) {
+                        continue;
+                    }
+                } elseif ((int)($line['warehouse_id'] ?? 0) !== (int)$warehouseId) {
+                    continue;
+                }
+                $saleReturns += $line['pieces'];
             }
-            $origSaleItem = !empty($srb->sale_id) ? DB::table('sale_items')->where('sale_id', $srb->sale_id)->where('product_id', $productId)->first() : null;
-            $isPcsReturn = $origSaleItem ? (strtolower($origSaleItem->sale_unit ?? '') === 'pcs') : (strtolower($srb->unit ?? '') === 'pcs');
-            $saleReturns += Product::parseCartonQtyToPieces($srb->qty, $ppp, $isPcsReturn ? 'pcs' : 'ctn');
         }
 
         // 5. Purchase Returns & Transfers & Damaged
@@ -5235,6 +5180,161 @@ class ReportingController extends Controller
         $damaged = (float) $dmgQ->sum('quantity');
 
         return ($purchases + $saleReturns + $transIn) - ($sales + $gpOut + $purReturns + $transOut + $damaged);
+    }
+
+    /**
+     * Build a query on sales_returns that matches single- and multi-product returns for $product.
+     */
+    private function buildProductSaleReturnQuery(Product $product, array $branchIds = [], ?int $warehouseId = null)
+    {
+        $productId = (int) $product->id;
+        $code = trim((string) ($product->item_code ?? ''));
+
+        $query = DB::table('sales_returns')->where(function ($q) use ($code, $productId) {
+            if ($code !== '') {
+                $q->where('sales_returns.product_code', $code)
+                  ->orWhere('sales_returns.product_code', 'LIKE', '%' . $code . '%');
+            }
+            $q->orWhereExists(function ($ex) use ($productId) {
+                $ex->select(DB::raw(1))
+                   ->from('stock_movements')
+                   ->whereColumn('stock_movements.ref_id', 'sales_returns.id')
+                   ->whereIn('stock_movements.ref_type', ['SALE_RETURN', 'DIRECT_SALE_RETURN'])
+                   ->where('stock_movements.product_id', $productId);
+            });
+        });
+
+        if (!empty($branchIds)) {
+            $query->where(function ($sub) use ($branchIds) {
+                $sub->whereIn('sales_returns.branch_id', $branchIds)
+                    ->orWhereExists(function ($ex) use ($branchIds) {
+                        $ex->select(DB::raw(1))->from('sales')
+                           ->whereColumn('sales.id', 'sales_returns.sale_id')
+                           ->whereIn('sales.branch_id', $branchIds);
+                    });
+            });
+        }
+
+        if ($warehouseId !== null) {
+            $query->where(function ($q) use ($warehouseId, $productId) {
+                $q->where('sales_returns.warehouse_id', $warehouseId)
+                  ->orWhereExists(function ($sub) use ($warehouseId, $productId) {
+                      $sub->select(DB::raw(1))->from('sale_items')
+                          ->whereColumn('sale_items.sale_id', 'sales_returns.sale_id')
+                          ->where('sale_items.product_id', $productId)
+                          ->where('sale_items.warehouse_id', $warehouseId);
+                  })
+                  ->orWhereExists(function ($sub) use ($warehouseId, $productId) {
+                      $sub->select(DB::raw(1))->from('stock_movements')
+                          ->whereColumn('stock_movements.ref_id', 'sales_returns.id')
+                          ->whereIn('stock_movements.ref_type', ['SALE_RETURN', 'DIRECT_SALE_RETURN'])
+                          ->where('stock_movements.product_id', $productId)
+                          ->where('stock_movements.note', 'LIKE', '%(Warehouse: ' . $warehouseId . ')%');
+                  });
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * Extract the line item(s) belonging to $product from a single- or comma-separated sales_returns row.
+     */
+    private function extractProductSaleReturnLines(object $sr, Product $product, float $ppp): array
+    {
+        $productId = (int) $product->id;
+        $targetCode = trim((string) ($product->item_code ?? ''));
+        $targetName = trim((string) ($product->item_name ?? ''));
+
+        $codes  = array_map('trim', explode(',', (string) ($sr->product_code ?? '')));
+        $names  = array_map('trim', explode(',', (string) ($sr->product ?? '')));
+        $units  = array_map('trim', explode(',', (string) ($sr->unit ?? '')));
+        $qtys   = array_map('trim', explode(',', (string) ($sr->qty ?? '')));
+        $prices = array_map('trim', explode(',', (string) ($sr->per_price ?? '')));
+        $totals = array_map('trim', explode(',', (string) ($sr->per_total ?? '')));
+
+        $matchedIndices = [];
+        $maxCount = max(count($codes), count($names), count($qtys));
+        for ($i = 0; $i < $maxCount; $i++) {
+            $c = $codes[$i] ?? '';
+            $n = $names[$i] ?? '';
+            if ($targetCode !== '' && $c !== '') {
+                if (strcasecmp($c, $targetCode) === 0) {
+                    $matchedIndices[] = $i;
+                }
+            } elseif ($targetName !== '' && $n !== '') {
+                if (strcasecmp($n, $targetName) === 0) {
+                    $matchedIndices[] = $i;
+                }
+            }
+        }
+
+        $movements = DB::table('stock_movements')
+            ->where('ref_id', $sr->id)
+            ->whereIn('ref_type', ['SALE_RETURN', 'DIRECT_SALE_RETURN'])
+            ->where('product_id', $productId)
+            ->orderBy('id')
+            ->get();
+
+        // Fallback if item_code/item_name was renamed after a single-item return
+        if (empty($matchedIndices) && count($qtys) === 1 && $movements->isNotEmpty()) {
+            $matchedIndices = [0];
+        }
+
+        if (empty($matchedIndices)) {
+            return [];
+        }
+
+        $origSaleItem = !empty($sr->sale_id)
+            ? DB::table('sale_items')->where('sale_id', $sr->sale_id)->where('product_id', $productId)->first()
+            : null;
+
+        $lines = [];
+        foreach ($matchedIndices as $k => $idx) {
+            $rawQty = (float) ($qtys[$idx] ?? 0);
+            if ($rawQty <= 0) {
+                continue;
+            }
+
+            $lineUnit = $units[$idx] ?? ($units[0] ?? '');
+            $isPcsReturn = $origSaleItem
+                ? (strtolower($origSaleItem->sale_unit ?? '') === 'pcs')
+                : (strtolower($lineUnit) === 'pcs');
+            $pieces = Product::parseCartonQtyToPieces($rawQty, $ppp, $isPcsReturn ? 'pcs' : 'ctn');
+
+            $linePrice = (float) ($prices[$idx] ?? ($prices[0] ?? 0));
+            $lineTotalRaw = (float) ($totals[$idx] ?? 0);
+            $lineTotal = $lineTotalRaw > 0 ? $lineTotalRaw : ($rawQty * $linePrice);
+
+            $mv = $movements[$k] ?? ($movements->first() ?? null);
+            $resolvedWhId = null;
+            $whResolvedFromMovement = false;
+            if ($mv && !empty($mv->note)) {
+                if (preg_match('/\(Warehouse:\s*(\d+)\)/', $mv->note, $m)) {
+                    $resolvedWhId = (int) $m[1];
+                    $whResolvedFromMovement = true;
+                } elseif (stripos($mv->note, '(Shop Stock)') !== false) {
+                    $resolvedWhId = null;
+                    $whResolvedFromMovement = true;
+                }
+            }
+            if (!$whResolvedFromMovement) {
+                if (!empty($sr->warehouse_id)) {
+                    $resolvedWhId = (int) $sr->warehouse_id;
+                } elseif ($origSaleItem && !empty($origSaleItem->warehouse_id)) {
+                    $resolvedWhId = (int) $origSaleItem->warehouse_id;
+                }
+            }
+
+            $lines[] = [
+                'pieces'       => $pieces,
+                'raw_qty'      => $rawQty,
+                'total'        => $lineTotal,
+                'warehouse_id' => $resolvedWhId,
+            ];
+        }
+
+        return $lines;
     }
 
     // =========================================================
