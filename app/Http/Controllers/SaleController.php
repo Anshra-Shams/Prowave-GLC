@@ -5193,6 +5193,7 @@ public function finddc($invoice)
                 
                 $sale = Sale::with(['saleItems', 'customer'])->lockForUpdate()->findOrFail($id);
                 $oldTotal = floatval($sale->total_net ?? 0);
+                $oldCustomerId = $sale->customer_id ? (int)$sale->customer_id : null;
                 $customerId = $request->input('customer_id');
 
                 $requestedBranchId = $request->input('branch_id');
@@ -5617,7 +5618,7 @@ public function finddc($invoice)
                             'receipt_date'     => $saleDateTime ? $saleDateTime->toDateString() : now()->toDateString(),
                             'entry_date'       => $saleDateTime ?: now(),
                             'type'             => 'SALE_RECEIPT',
-                            'party_id'         => $customerId,
+                            'party_id'         => $sale->customer_id,
                             'sale_id'          => $sale->id,
                             'reference_no'     => $sale->invoice_no,
                             'row_account_id'   => $accId,
@@ -5667,24 +5668,29 @@ public function finddc($invoice)
                     }
                 }
 
-                // If customer was changed, clean up previous customer's ledger entry
-                if ($sale->customer_id && (int)$sale->customer_id !== (int)$customerId) {
-                    CustomerLedger::where('customer_id', $sale->customer_id)
+                $partyType = strtolower($request->input('party_type', $sale->party_type ?? 'credit'));
+                $effectiveCustomerId = ($partyType === 'credit' && $sale->customer_id)
+                    ? (int)$sale->customer_id
+                    : null;
+
+                // If customer was changed (or switched away from credit), clean up previous customer's ledger entry
+                if ($oldCustomerId && $oldCustomerId !== $effectiveCustomerId) {
+                    CustomerLedger::where('customer_id', $oldCustomerId)
                         ->where('reference_id', (string)$sale->id)
+                        ->whereIn('transaction_type', ['Sale', 'Sale Update'])
                         ->delete();
-                    \App\Services\VoucherService::recalculateCustomerLedger((int)$sale->customer_id);
+                    \App\Services\VoucherService::recalculateCustomerLedger($oldCustomerId);
                 }
 
-                $partyType = strtolower($request->input('party_type', $sale->party_type ?? 'credit'));
-                if ($partyType === 'credit' && $customerId) {
+                if ($partyType === 'credit' && $effectiveCustomerId) {
                     // 1. Remove any outdated 'Sale Update' ledger rows for this sale
-                    CustomerLedger::where('customer_id', $customerId)
+                    CustomerLedger::where('customer_id', $effectiveCustomerId)
                         ->where('reference_id', (string)$sale->id)
                         ->where('transaction_type', 'Sale Update')
                         ->delete();
 
                     // 2. Find or create the primary 'Sale' ledger entry
-                    $saleLedger = CustomerLedger::where('customer_id', $customerId)
+                    $saleLedger = CustomerLedger::where('customer_id', $effectiveCustomerId)
                         ->where('reference_id', (string)$sale->id)
                         ->where('transaction_type', 'Sale')
                         ->first();
@@ -5695,7 +5701,7 @@ public function finddc($invoice)
                         $saleLedger->save();
                     } else {
                         CustomerLedger::create([
-                            'customer_id'      => $customerId,
+                            'customer_id'      => $effectiveCustomerId,
                             'admin_or_user_id' => auth()->id(),
                             'transaction_type' => 'Sale',
                             'reference_id'     => (string) $sale->id,
@@ -5711,10 +5717,10 @@ public function finddc($invoice)
                     }
 
                     // 3. Recalculate customer running balance from start to end in strict order
-                    \App\Services\VoucherService::recalculateCustomerLedger((int)$customerId);
+                    \App\Services\VoucherService::recalculateCustomerLedger($effectiveCustomerId);
 
                     // 4. Refresh sale's own balance fields from the recalculated ledger entry
-                    $freshLedger = CustomerLedger::where('customer_id', $customerId)
+                    $freshLedger = CustomerLedger::where('customer_id', $effectiveCustomerId)
                         ->where('reference_id', (string)$sale->id)
                         ->where('transaction_type', 'Sale')
                         ->first();
@@ -5726,11 +5732,11 @@ public function finddc($invoice)
                     $sale->total_net = $invoiceNet;
 
                     // 5. If this customer has subsequent sales, sync their previous_balance & total_balance
-                    $subsequentSales = Sale::where('customer_id', $customerId)
+                    $subsequentSales = Sale::where('customer_id', $effectiveCustomerId)
                         ->where('id', '>', $sale->id)
                         ->get();
                     foreach ($subsequentSales as $subSale) {
-                        $subLedger = CustomerLedger::where('customer_id', $customerId)
+                        $subLedger = CustomerLedger::where('customer_id', $effectiveCustomerId)
                             ->where('reference_id', (string)$subSale->id)
                             ->where('transaction_type', 'Sale')
                             ->first();
@@ -5744,6 +5750,7 @@ public function finddc($invoice)
                     if ($customerId) {
                         CustomerLedger::where('customer_id', $customerId)
                             ->where('reference_id', (string)$sale->id)
+                            ->whereIn('transaction_type', ['Sale', 'Sale Update'])
                             ->delete();
                         \App\Services\VoucherService::recalculateCustomerLedger((int)$customerId);
                     }
