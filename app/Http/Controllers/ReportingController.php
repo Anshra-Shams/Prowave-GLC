@@ -4031,45 +4031,82 @@ class ReportingController extends Controller
         $startDt = $startDate . ' 00:00:00';
         $endDt = $endDate . ' 23:59:59';
 
+        // Bulk identify sales that have delivery challans (warehouse_orders)
+        $dcSaleIds = DB::table('warehouse_orders')
+            ->whereNotNull('sale_id')
+            ->pluck('sale_id')
+            ->unique()
+            ->toArray();
+
         // ══════════════════════════════════════════════════════════════════
-        // 1. EXACT OPENING STOCK CALCULATION (Transactions before start_date)
+        // 1. EXACT OPENING STOCK CALCULATION
+        //    Includes OPENING / OPENING_ADJ entries up to end_date so opening
+        //    stock configured during the selected period appears in the Opening
+        //    Stock card instead of Total Inward Receipts, and scopes to the
+        //    selected warehouse when filtered.
         // ══════════════════════════════════════════════════════════════════
 
-        // A. Initial Stock entries recorded before start date
-        $openQuery = DB::table('stock_movements')
+        // A. Initial / Opening Stock entries recorded before start_date and up to end_date
+        $openBeforeQuery = DB::table('stock_movements')
             ->where('product_id', $productId)
             ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ'])
             ->where('created_at', '<', $startDt);
+        $openInRangeQuery = DB::table('stock_movements')
+            ->where('product_id', $productId)
+            ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ'])
+            ->whereBetween('created_at', [$startDt, $endDt]);
         if ($variantId) {
-            $openQuery->where('variant_id', $variantId);
+            $openBeforeQuery->where('variant_id', $variantId);
+            $openInRangeQuery->where('variant_id', $variantId);
         }
         if ($branchId !== 'all' && !empty($branchId)) {
-            $openQuery->where('branch_id', $branchId);
+            $openBeforeQuery->where('branch_id', $branchId);
+            $openInRangeQuery->where('branch_id', $branchId);
         }
-        $openingInitial = (float) $openQuery->sum('qty');
+        $openingBeforeStart = (float) ($openBeforeQuery->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")->value('net') ?? 0);
+        $openingInRange     = (float) ($openInRangeQuery->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")->value('net') ?? 0);
 
         // Fallback: If no stock_movements exist at all, check warehouse_stocks or initial_stock
-        if ($openingInitial == 0) {
+        if ($openingBeforeStart == 0 && $openingInRange == 0) {
             $hasAnyMovement = DB::table('stock_movements')->where('product_id', $productId)
                 ->when($variantId, fn($q) => $q->where('variant_id', $variantId))
                 ->whereIn('ref_type', ['OPENING', 'OPENING_ADJ'])->exists();
             if (!$hasAnyMovement) {
+                $fallbackOpening = 0.0;
                 if ($variantId) {
                     $wsAlloc = DB::table('warehouse_stocks')
                         ->where('product_id', $productId)
                         ->where('variant_id', $variantId)
                         ->when($branchId !== 'all' && !empty($branchId), fn($q) => $q->where('branch_id', $branchId))
                         ->when($warehouseId !== 'all' && !empty($warehouseId), fn($q) => $q->where('warehouse_id', $warehouseId));
-                    if ($product->created_at < $startDt) {
-                        $openingInitial = (float) $wsAlloc->sum('quantity');
+                    if ($product->created_at <= $endDt) {
+                        $fallbackOpening = (float) $wsAlloc->sum('quantity');
                     }
-                } elseif ((float)$product->initial_stock > 0 && $product->created_at < $startDt) {
+                } elseif ((float)$product->initial_stock > 0 && $product->created_at <= $endDt) {
                     if ($branchId === 'all' || empty($branchId) || $product->branch_id == $branchId) {
-                        $openingInitial = (float) $product->initial_stock;
+                        $fallbackOpening = (float) $product->initial_stock;
+                    }
+                }
+                if ($fallbackOpening > 0) {
+                    if ($product->created_at < $startDt) {
+                        $openingBeforeStart = $fallbackOpening;
+                    } else {
+                        $openingInRange = $fallbackOpening;
                     }
                 }
             }
         }
+
+        // Scope opening stock to the selected warehouse when a specific warehouse is filtered
+        $whShare = null;
+        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+            $whShare = $this->getWarehouseOpeningShare($product, $variantId, $branchId, (int)$warehouseId, $dcSaleIds, $ppp, $isCartonProd);
+            if ($whShare !== null) {
+                $openingBeforeStart = round($openingBeforeStart * $whShare, 4);
+                $openingInRange     = round($openingInRange * $whShare, 4);
+            }
+        }
+        $openingInitial = $openingBeforeStart;
 
         // B. Purchases before start_date
         $purBeforeQuery = DB::table('purchase_items')
@@ -4166,13 +4203,6 @@ class ReportingController extends Controller
         }
 
         // E. Sales & Gatepasses before start_date
-        // Bulk identify sales that have delivery challans (warehouse_orders)
-        $dcSaleIds = DB::table('warehouse_orders')
-            ->whereNotNull('sale_id')
-            ->pluck('sale_id')
-            ->unique()
-            ->toArray();
-
         $saleBeforeQuery = DB::table('sale_items')
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
             ->where('sale_items.product_id', $productId)
@@ -4291,51 +4321,94 @@ class ReportingController extends Controller
         }
         $damagedBefore = (float) $damagedBeforeQuery->sum('quantity');
 
-        // Total Net Opening Stock Qty (In base pieces)
-        $openingQty = ($openingInitial + $purchasesBefore + $saleReturnsBefore + $transInBefore)
-                    - ($salesBefore + $purReturnsBefore + $transOutBefore + $damagedBefore);
-        $openingValue = $openingQty * $costPerPiece;
+        // Total Net Opening Stock Qty before start_date (Row #0) & Card Opening (including in-range opening)
+        $rowOpeningQty = ($openingInitial + $purchasesBefore + $saleReturnsBefore + $transInBefore)
+                       - ($salesBefore + $purReturnsBefore + $transOutBefore + $damagedBefore);
+        $rowOpeningValue = $rowOpeningQty * $costPerPiece;
+
+        $cardOpeningQty = $rowOpeningQty + $openingInRange;
+        $cardOpeningValue = $cardOpeningQty * $costPerPiece;
+
+        // Current Branch & Warehouse info for display
+        $branchName = 'All Branches (Consolidated)';
+        if ($branchId !== 'all' && !empty($branchId)) {
+            $branchObj = Branch::find($branchId);
+            $branchName = $branchObj ? $branchObj->name : "Branch #{$branchId}";
+        }
+
+        $warehouseName = 'All Warehouses';
+        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+            $whObj = Warehouse::find($warehouseId);
+            $warehouseName = $whObj ? $whObj->warehouse_name : "Warehouse #{$warehouseId}";
+        }
 
         // ══════════════════════════════════════════════════════════════════
         // 2. TRANSACTIONS WITHIN DATE RANGE [startDate, endDate]
         // ══════════════════════════════════════════════════════════════════
         $events = [];
 
-        // A. Opening entries in date range
-        $inRangeOpenQuery = DB::table('stock_movements')
-            ->leftJoin('product_variants as pv', 'stock_movements.variant_id', '=', 'pv.id')
-            ->where('stock_movements.product_id', $productId)
-            ->whereIn('stock_movements.ref_type', ['OPENING', 'OPENING_ADJ'])
-            ->whereBetween('stock_movements.created_at', [$startDt, $endDt]);
-        if ($variantId) {
-            $inRangeOpenQuery->where('stock_movements.variant_id', $variantId);
-        }
-        if ($branchId !== 'all' && !empty($branchId)) {
-            $inRangeOpenQuery->where('stock_movements.branch_id', $branchId);
-        }
-        $inRangeOpenQuery->select('stock_movements.*', 'pv.color as variant_color', 'pv.variant_name');
-        foreach ($inRangeOpenQuery->get() as $op) {
-            $isOut    = ($op->type === 'out');
-            $inQty    = $isOut ? 0 : (float) $op->qty;
-            $outQty   = $isOut ? (float) $op->qty : 0;
-            $vColor   = $op->variant_color ?: $op->variant_name;
-            $events[] = [
-                'datetime'      => $op->created_at,
-                'date'          => date('d-M-Y H:i', strtotime($op->created_at)),
-                'type'          => 'Opening Stock Entry',
-                'badge'         => 'badge-primary',
-                'icon'          => 'fa-hourglass-start',
-                'ref_no'        => 'OPENING',
-                'party'         => 'Opening Stock Allotment' . ($vColor ? " ({$vColor})" : ''),
-                'warehouse'     => 'Main Store',
-                'in_qty'        => $inQty,
-                'in_price'      => $costPerPiece,
-                'in_total'      => $inQty * $costPerPiece,
-                'out_qty'       => $outQty,
-                'out_price'     => $costPerPiece,
-                'out_total'     => $outQty * $costPerPiece,
-                'remarks'       => ($vColor ? "[Color: {$vColor}] " : '') . ($op->note ?? 'Initial stock recorded'),
-            ];
+        // A. Opening entries in date range (placed chronologically below Row #0, only for allocated warehouses)
+        if ($whShare === null || $whShare > 0) {
+            $openWhLabel = ($warehouseId !== 'all' && !empty($warehouseId)) ? $warehouseName : 'Main Store';
+            if ($warehouseId === 'all' || empty($warehouseId)) {
+                $allocWhNames = DB::table('warehouse_stocks')
+                    ->leftJoin('warehouses', 'warehouse_stocks.warehouse_id', '=', 'warehouses.id')
+                    ->where('warehouse_stocks.product_id', $productId)
+                    ->when($variantId, fn($q) => $q->where('warehouse_stocks.variant_id', $variantId), fn($q) => $q->whereNull('warehouse_stocks.variant_id'))
+                    ->when($branchId !== 'all' && !empty($branchId), fn($q) => $q->where('warehouse_stocks.branch_id', $branchId))
+                    ->select('warehouse_stocks.warehouse_id', 'warehouses.warehouse_name')
+                    ->distinct()
+                    ->get()
+                    ->map(fn($r) => $r->warehouse_id ? ($r->warehouse_name ?: 'Warehouse #' . $r->warehouse_id) : 'Shop / Direct')
+                    ->unique()
+                    ->values()
+                    ->all();
+                if (count($allocWhNames) === 1) {
+                    $openWhLabel = $allocWhNames[0];
+                }
+            }
+
+            $inRangeOpenQuery = DB::table('stock_movements')
+                ->leftJoin('product_variants as pv', 'stock_movements.variant_id', '=', 'pv.id')
+                ->where('stock_movements.product_id', $productId)
+                ->whereIn('stock_movements.ref_type', ['OPENING', 'OPENING_ADJ'])
+                ->whereBetween('stock_movements.created_at', [$startDt, $endDt]);
+            if ($variantId) {
+                $inRangeOpenQuery->where('stock_movements.variant_id', $variantId);
+            }
+            if ($branchId !== 'all' && !empty($branchId)) {
+                $inRangeOpenQuery->where('stock_movements.branch_id', $branchId);
+            }
+            $inRangeOpenQuery->select('stock_movements.*', 'pv.color as variant_color', 'pv.variant_name');
+            foreach ($inRangeOpenQuery->get() as $op) {
+                $isOut  = ($op->type === 'out');
+                $inQty  = $isOut ? 0 : (float) $op->qty;
+                $outQty = $isOut ? (float) $op->qty : 0;
+                if ($whShare !== null) {
+                    $inQty  = round($inQty * $whShare, 4);
+                    $outQty = round($outQty * $whShare, 4);
+                }
+                if ($inQty == 0 && $outQty == 0) continue;
+                $vColor   = $op->variant_color ?: $op->variant_name;
+                $events[] = [
+                    'datetime'      => $op->created_at,
+                    'date'          => date('d-M-Y H:i', strtotime($op->created_at)),
+                    'type'          => 'Opening Stock Entry',
+                    'badge'         => 'badge-primary',
+                    'icon'          => 'fa-hourglass-start',
+                    'ref_no'        => 'OPENING',
+                    'party'         => 'Opening Stock Allotment' . ($vColor ? " ({$vColor})" : ''),
+                    'warehouse'     => $openWhLabel,
+                    'in_qty'        => $inQty,
+                    'in_price'      => $costPerPiece,
+                    'in_total'      => $inQty * $costPerPiece,
+                    'out_qty'       => $outQty,
+                    'out_price'     => $costPerPiece,
+                    'out_total'     => $outQty * $costPerPiece,
+                    'remarks'       => ($vColor ? "[Color: {$vColor}] " : '') . ($op->note ?? 'Initial stock recorded'),
+                    'is_opening'    => true,
+                ];
+            }
         }
 
         // B. Purchases in date range
@@ -4861,9 +4934,11 @@ class ReportingController extends Controller
             return strcmp($a['datetime'], $b['datetime']);
         });
 
-        $runningBalance = $openingQty;
-        $totalInQty = 0;
-        $totalInValue = 0;
+        $runningBalance = $rowOpeningQty;
+        $tableInQty = 0;
+        $tableInValue = 0;
+        $cardInQty = 0;
+        $cardInValue = 0;
         $totalOutQty = 0;
         $totalOutValue = 0;
 
@@ -4880,27 +4955,18 @@ class ReportingController extends Controller
             $ev['out_qty_display'] = $outQ > 0 ? Product::formatCartonPieces($outQ, $ppp, $unitName) : '-';
             $ev['balance_qty_display'] = Product::formatCartonPieces($runningBalance, $ppp, $unitName);
 
-            $totalInQty += $inQ;
-            $totalInValue += (float) $ev['in_total'];
+            $tableInQty += $inQ;
+            $tableInValue += (float) $ev['in_total'];
+            if (empty($ev['is_opening'])) {
+                $cardInQty += $inQ;
+                $cardInValue += (float) $ev['in_total'];
+            }
             $totalOutQty += $outQ;
             $totalOutValue += (float) $ev['out_total'];
         }
 
         $closingQty = $runningBalance;
         $closingValue = $closingQty * $costPerPiece;
-
-        // Current Branch & Warehouse info for display
-        $branchName = 'All Branches (Consolidated)';
-        if ($branchId !== 'all' && !empty($branchId)) {
-            $branchObj = Branch::find($branchId);
-            $branchName = $branchObj ? $branchObj->name : "Branch #{$branchId}";
-        }
-
-        $warehouseName = 'All Warehouses';
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
-            $whObj = Warehouse::find($warehouseId);
-            $warehouseName = $whObj ? $whObj->warehouse_name : "Warehouse #{$warehouseId}";
-        }
 
         return response()->json([
             'success'   => true,
@@ -4930,21 +4996,245 @@ class ReportingController extends Controller
                 'end_date'          => date('d-M-Y', strtotime($endDate)),
             ],
             'summary'   => [
-                'opening_qty'          => $openingQty,
-                'opening_qty_display'  => Product::formatCartonPieces($openingQty, $ppp, $unitName),
-                'opening_value'        => $openingValue,
-                'total_in_qty'         => $totalInQty,
-                'total_in_qty_display' => Product::formatCartonPieces($totalInQty, $ppp, $unitName),
-                'total_in_value'       => $totalInValue,
-                'total_out_qty'        => $totalOutQty,
-                'total_out_qty_display'=> Product::formatCartonPieces($totalOutQty, $ppp, $unitName),
-                'total_out_value'      => $totalOutValue,
-                'closing_qty'          => $closingQty,
-                'closing_qty_display'  => Product::formatCartonPieces($closingQty, $ppp, $unitName),
-                'closing_value'        => $closingValue,
+                'opening_qty'            => $cardOpeningQty,
+                'opening_qty_display'    => Product::formatCartonPieces($cardOpeningQty, $ppp, $unitName),
+                'opening_value'          => $cardOpeningValue,
+                'row_opening_qty'        => $rowOpeningQty,
+                'row_opening_qty_display'=> Product::formatCartonPieces($rowOpeningQty, $ppp, $unitName),
+                'row_opening_value'      => $rowOpeningValue,
+                'total_in_qty'           => $cardInQty,
+                'total_in_qty_display'   => Product::formatCartonPieces($cardInQty, $ppp, $unitName),
+                'total_in_value'         => $cardInValue,
+                'table_in_qty'           => $tableInQty,
+                'table_in_qty_display'   => Product::formatCartonPieces($tableInQty, $ppp, $unitName),
+                'table_in_value'         => $tableInValue,
+                'total_out_qty'          => $totalOutQty,
+                'total_out_qty_display'  => Product::formatCartonPieces($totalOutQty, $ppp, $unitName),
+                'total_out_value'        => $totalOutValue,
+                'closing_qty'            => $closingQty,
+                'closing_qty_display'    => Product::formatCartonPieces($closingQty, $ppp, $unitName),
+                'closing_value'          => $closingValue,
             ],
             'events'    => $events,
         ]);
+    }
+
+    /**
+     * Resolve the fraction (0.0 to 1.0) of branch opening stock allocated to a specific warehouse.
+     * Returns null when no warehouse_stocks rows exist for the product/branch (legacy fallback).
+     */
+    private function getWarehouseOpeningShare(Product $product, ?int $variantId, $branchId, int $warehouseId, array $dcSaleIds, float $ppp, bool $isCartonProd): ?float
+    {
+        $wsQuery = DB::table('warehouse_stocks')
+            ->where('product_id', $product->id);
+        if ($variantId) {
+            $wsQuery->where('variant_id', $variantId);
+        } else {
+            $wsQuery->whereNull('variant_id');
+        }
+        if ($branchId !== 'all' && !empty($branchId)) {
+            $wsQuery->where('branch_id', $branchId);
+        }
+
+        $wsRows = $wsQuery->select('branch_id', 'warehouse_id', 'quantity')->get();
+        if ($wsRows->isEmpty()) {
+            return null;
+        }
+
+        $selectedRows = $wsRows->where('warehouse_id', $warehouseId);
+        if ($selectedRows->isEmpty()) {
+            return 0.0;
+        }
+
+        $distinctLocs = $wsRows->map(fn($r) => ($r->warehouse_id ?? 'shop'))->unique();
+        if ($distinctLocs->count() === 1) {
+            return 1.0;
+        }
+
+        // Multiple locations exist: subtract all-time non-opening transactions per location
+        // to isolate each location's opening stock allocation.
+        $estByLoc = [];
+        foreach ($wsRows->groupBy(fn($r) => $r->warehouse_id ?? 'shop') as $locKey => $rows) {
+            $whId = ($locKey === 'shop') ? null : (int) $locKey;
+            $wsQty = (float) $rows->sum('quantity');
+            $locBranchIds = $rows->pluck('branch_id')->unique()->filter()->values()->all();
+            $delta = $this->getWarehouseLedgerNonOpeningDelta($product, $variantId, $locBranchIds, $whId, $dcSaleIds, $ppp, $isCartonProd);
+            $estByLoc[$locKey] = max(0.0, $wsQty - $delta);
+        }
+
+        $totalEst = array_sum($estByLoc);
+        if ($totalEst <= 0) {
+            return 0.0;
+        }
+
+        return ($estByLoc[$warehouseId] ?? 0.0) / $totalEst;
+    }
+
+    /**
+     * Compute all-time net non-opening quantity for a specific warehouse/shop location
+     * using the same transaction sources as the product ledger.
+     */
+    private function getWarehouseLedgerNonOpeningDelta(Product $product, ?int $variantId, array $branchIds, ?int $warehouseId, array $dcSaleIds, float $ppp, bool $isCartonProd): float
+    {
+        $productId = $product->id;
+        $applyWh = function ($query, string $col) use ($warehouseId) {
+            if ($warehouseId !== null) {
+                $query->where($col, $warehouseId);
+            } else {
+                $query->where(function ($sub) use ($col) {
+                    $sub->whereNull($col)->orWhere($col, 0);
+                });
+            }
+        };
+
+        // 1. Purchases
+        $purQ = DB::table('purchase_items')
+            ->join('purchases', 'purchase_items.purchase_id', '=', 'purchases.id')
+            ->where('purchase_items.product_id', $productId)
+            ->whereNull('purchases.deleted_at')
+            ->when($variantId, fn($q) => $q->where('purchase_items.variant_id', $variantId))
+            ->when(!empty($branchIds), fn($q) => $q->whereIn('purchases.branch_id', $branchIds));
+        if ($warehouseId !== null) {
+            $purQ->where(function ($q) use ($warehouseId) {
+                $q->where('purchase_items.warehouse_id', $warehouseId)
+                  ->orWhere('purchases.warehouse_id', $warehouseId);
+            });
+        } else {
+            $purQ->where(function ($q) {
+                $q->whereNull('purchase_items.warehouse_id')->orWhere('purchase_items.warehouse_id', 0);
+            })->where(function ($q) {
+                $q->whereNull('purchases.warehouse_id')->orWhere('purchases.warehouse_id', 0);
+            });
+        }
+        $purchases = 0.0;
+        foreach ($purQ->select('purchase_items.qty', 'purchase_items.packing_qty', 'purchase_items.item_per_piece')->get() as $pb) {
+            $m = (float)($pb->item_per_piece > 1 ? $pb->item_per_piece : ($isCartonProd ? $ppp : 1));
+            $effectivePbQty = (!empty($pb->packing_qty) && (float)$pb->packing_qty > 0) ? $pb->packing_qty : $pb->qty;
+            $purchases += $isCartonProd ? Product::parseCartonQtyToPieces($effectivePbQty, $m, 'ctn') : ((float)$effectivePbQty * $m);
+        }
+
+        // 2. Sales (excluding DC sales handled via outward_gatepasses)
+        $saleQ = DB::table('sale_items')
+            ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
+            ->where('sale_items.product_id', $productId)
+            ->where('sales.status', '!=', 'cancelled')
+            ->when(!empty($dcSaleIds), fn($q) => $q->whereNotIn('sales.id', $dcSaleIds))
+            ->when($variantId, fn($q) => $q->where('sale_items.variant_id', $variantId))
+            ->when(!empty($branchIds), fn($q) => $q->whereIn('sales.branch_id', $branchIds));
+        $applyWh($saleQ, 'sale_items.warehouse_id');
+        $sales = 0.0;
+        foreach ($saleQ->select('sale_items.sales_qty', 'sale_items.sale_unit')->get() as $sb) {
+            $isPcsSale = strtolower($sb->sale_unit ?? '') === 'pcs';
+            $sales += Product::parseCartonQtyToPieces($sb->sales_qty, $ppp, $isPcsSale ? 'pcs' : 'ctn');
+        }
+
+        // 3. Outward Gatepasses
+        $gpQ = DB::table('outward_gatepasses')
+            ->leftJoin('warehouse_orders', 'outward_gatepasses.order_id', '=', 'warehouse_orders.id')
+            ->whereNotNull('outward_gatepasses.items')
+            ->when(!empty($branchIds), function ($q) use ($branchIds) {
+                $q->where(function ($sub) use ($branchIds) {
+                    $sub->whereIn('outward_gatepasses.branch_id', $branchIds)
+                        ->orWhereIn('warehouse_orders.branch_id', $branchIds);
+                });
+            });
+        if ($warehouseId !== null) {
+            $gpQ->where(function ($q) use ($warehouseId) {
+                $q->where('outward_gatepasses.warehouse_id', $warehouseId)
+                  ->orWhere('warehouse_orders.warehouse_id', $warehouseId);
+            });
+        } else {
+            $gpQ->where(function ($q) {
+                $q->whereNull('outward_gatepasses.warehouse_id')->orWhere('outward_gatepasses.warehouse_id', 0);
+            })->where(function ($q) {
+                $q->whereNull('warehouse_orders.warehouse_id')->orWhere('warehouse_orders.warehouse_id', 0);
+            });
+        }
+        $gpOut = 0.0;
+        foreach ($gpQ->select('outward_gatepasses.items')->get() as $gp) {
+            $items = is_string($gp->items) ? json_decode($gp->items, true) : $gp->items;
+            if (!is_array($items)) continue;
+            foreach ($items as $it) {
+                if ((int)($it['product_id'] ?? 0) === $productId) {
+                    if ($variantId && !empty($it['variant_id']) && (int)$it['variant_id'] !== $variantId) {
+                        continue;
+                    }
+                    $rawGQty = (float) ($it['qty'] ?? 0);
+                    $isPcsGp = strtolower($it['sale_unit'] ?? ($it['unit'] ?? '')) === 'pcs';
+                    $m = (!$isPcsGp && $isCartonProd) ? $ppp : 1;
+                    $gpOut += $isCartonProd ? Product::parseCartonQtyToPieces($rawGQty, $m, $isPcsGp ? 'pcs' : 'ctn') : ($rawGQty * $m);
+                }
+            }
+        }
+
+        // 4. Sales Returns
+        $srQ = DB::table('sales_returns')
+            ->where('product_code', $product->item_code)
+            ->when(!empty($branchIds), function ($q) use ($branchIds) {
+                $q->where(function ($sub) use ($branchIds) {
+                    $sub->whereIn('sales_returns.branch_id', $branchIds)
+                        ->orWhereExists(function ($ex) use ($branchIds) {
+                            $ex->select(DB::raw(1))->from('sales')
+                               ->whereColumn('sales.id', 'sales_returns.sale_id')
+                               ->whereIn('sales.branch_id', $branchIds);
+                        });
+                });
+            });
+        if ($warehouseId !== null) {
+            $srQ->where(function ($q) use ($warehouseId) {
+                $q->where('sales_returns.warehouse_id', $warehouseId)
+                  ->orWhereExists(function ($sub) use ($warehouseId) {
+                      $sub->select(DB::raw(1))->from('sale_items')
+                          ->whereColumn('sale_items.sale_id', 'sales_returns.sale_id')
+                          ->where('sale_items.warehouse_id', $warehouseId);
+                  });
+            });
+        }
+        $saleReturns = 0.0;
+        foreach ($srQ->select('sales_returns.qty', 'sales_returns.sale_id', 'sales_returns.unit', 'sales_returns.warehouse_id')->get() as $srb) {
+            if ($warehouseId === null && !empty($srb->warehouse_id)) {
+                continue;
+            }
+            $origSaleItem = !empty($srb->sale_id) ? DB::table('sale_items')->where('sale_id', $srb->sale_id)->where('product_id', $productId)->first() : null;
+            $isPcsReturn = $origSaleItem ? (strtolower($origSaleItem->sale_unit ?? '') === 'pcs') : (strtolower($srb->unit ?? '') === 'pcs');
+            $saleReturns += Product::parseCartonQtyToPieces($srb->qty, $ppp, $isPcsReturn ? 'pcs' : 'ctn');
+        }
+
+        // 5. Purchase Returns & Transfers & Damaged
+        $purRetQ = DB::table('purchase_return_items')
+            ->join('purchase_returns', 'purchase_return_items.purchase_return_id', '=', 'purchase_returns.id')
+            ->where('purchase_return_items.product_id', $productId);
+        $applyWh($purRetQ, 'purchase_returns.warehouse_id');
+        $purReturns = (float) $purRetQ->sum('purchase_return_items.qty');
+
+        $transIn = 0.0;
+        $transOut = 0.0;
+        if ($warehouseId !== null) {
+            $transIn = (float) DB::table('stock_transfers')
+                ->where('product_id', $productId)
+                ->where(function ($q) use ($warehouseId) {
+                    $q->where('to_warehouse_id', $warehouseId);
+                    if ($warehouseId == 1) {
+                        $q->orWhere('to_shop', 1);
+                    }
+                })
+                ->whereIn('status', ['approved', 'completed'])
+                ->sum('quantity');
+
+            $transOut = (float) DB::table('stock_transfers')
+                ->where('product_id', $productId)
+                ->where('from_warehouse_id', $warehouseId)
+                ->whereIn('status', ['approved', 'completed'])
+                ->sum('quantity');
+        }
+
+        $dmgQ = DB::table('damaged_stocks')
+            ->where('product_id', $productId)
+            ->when(!empty($branchIds), fn($q) => $q->whereIn('branch_id', $branchIds));
+        $applyWh($dmgQ, 'warehouse_id');
+        $damaged = (float) $dmgQ->sum('quantity');
+
+        return ($purchases + $saleReturns + $transIn) - ($sales + $gpOut + $purReturns + $transOut + $damaged);
     }
 
     // =========================================================

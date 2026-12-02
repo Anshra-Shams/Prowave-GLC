@@ -508,7 +508,7 @@
                 <!-- WAREHOUSE VIEW -->
             <div id="warehouseViewSection" style="display:none;">
                 @forelse($warehouseGroups as $whIdx => $wh)
-                <div class="card mb-3" style="border: 1px solid var(--coa-border); border-radius: 9px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03); overflow: hidden; background: white;">
+                <div class="card mb-3 wh-group-card" data-warehouse-name="{{ strtolower($wh['warehouse_name']) }}" style="border: 1px solid var(--coa-border); border-radius: 9px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03); overflow: hidden; background: white;">
                     <!-- Warehouse Header -->
                     <div style="padding: 14px 18px; border-bottom: 1px solid var(--coa-border); background: linear-gradient(135deg, var(--coa-navy-dark) 0%, var(--coa-navy) 100%); color: #ffffff; display: flex; justify-content: space-between; align-items: center; cursor: pointer;" onclick="toggleWarehouse(this.querySelector('.btn-wh-toggle'), 'wh-body-{{ $whIdx }}')">
                         <div class="d-flex align-items-center gap-3">
@@ -721,7 +721,7 @@
                 btnDamaged.classList.remove('active');
                 btnDamaged.classList.replace('btn-danger', 'btn-outline-danger');
             }
-            searchBox.placeholder = 'Search warehouse...';
+            searchBox.placeholder = 'Search product, code or warehouse...';
         } else {
             productSection.style.display = 'none';
             warehouseSection.style.display = 'none';
@@ -737,29 +737,33 @@
             searchBox.placeholder = 'Search damaged stock...';
         }
         localStorage.setItem('whStockView', view);
+        if (searchBox.value.trim() !== '') {
+            searchBox.dispatchEvent(new Event('input'));
+        }
     }
 
-    // Product & Damaged Stock search
+    // Product, Warehouse & Damaged Stock search
     document.getElementById('searchProducts').addEventListener('input', function(e) {
-        const query = e.target.value.toLowerCase();
+        const query = e.target.value.trim().replace(/\s+/g, ' ').toLowerCase();
         
         // Filter Product Cards
         const cards = document.querySelectorAll('.product-card');
         cards.forEach(card => {
-            const name = card.dataset.productName || '';
-            const code = card.dataset.productCode || '';
-            card.style.display = (name.includes(query) || code.includes(query)) ? '' : 'none';
+            const name = (card.dataset.productName || '').replace(/\s+/g, ' ');
+            const code = (card.dataset.productCode || '').replace(/\s+/g, ' ');
+            card.style.display = (!query || name.includes(query) || code.includes(query)) ? '' : 'none';
         });
 
         // Filter Damaged Stock Table Rows
         const damagedRows = document.querySelectorAll('.damaged-stock-row');
         damagedRows.forEach(row => {
-            const prodName = row.dataset.productName || '';
-            const prodCode = row.dataset.productCode || '';
-            const partName = row.dataset.partName || '';
-            const branchName = row.dataset.branchName || '';
-            const whName = row.dataset.warehouseName || '';
-            const matches = prodName.includes(query) || 
+            const prodName = (row.dataset.productName || '').replace(/\s+/g, ' ');
+            const prodCode = (row.dataset.productCode || '').replace(/\s+/g, ' ');
+            const partName = (row.dataset.partName || '').replace(/\s+/g, ' ');
+            const branchName = (row.dataset.branchName || '').replace(/\s+/g, ' ');
+            const whName = (row.dataset.warehouseName || '').replace(/\s+/g, ' ');
+            const matches = !query ||
+                            prodName.includes(query) || 
                             prodCode.includes(query) || 
                             partName.includes(query) || 
                             branchName.includes(query) || 
@@ -767,12 +771,31 @@
             row.style.display = matches ? '' : 'none';
         });
 
-        // Filter Warehouse View Table Rows
-        const whRows = document.querySelectorAll('.wh-product-row');
-        whRows.forEach(row => {
-            const prodName = row.dataset.productName || '';
-            const prodCode = row.dataset.productCode || '';
-            row.style.display = (prodName.includes(query) || prodCode.includes(query)) ? '' : 'none';
+        // Filter Warehouse View Cards & Table Rows
+        const whCards = document.querySelectorAll('.wh-group-card');
+        whCards.forEach(whCard => {
+            const whName = (whCard.dataset.warehouseName || '').replace(/\s+/g, ' ');
+            const whMatches = query !== '' && whName.includes(query);
+            const rows = whCard.querySelectorAll('.wh-product-row');
+            let visibleCount = 0;
+
+            rows.forEach(row => {
+                const prodName = (row.dataset.productName || '').replace(/\s+/g, ' ');
+                const prodCode = (row.dataset.productCode || '').replace(/\s+/g, ' ');
+                const rowMatches = !query || whMatches || prodName.includes(query) || prodCode.includes(query);
+                row.style.display = rowMatches ? '' : 'none';
+                if (rowMatches) visibleCount++;
+            });
+
+            if (!query || visibleCount > 0) {
+                whCard.style.display = '';
+                if (query) {
+                    const body = whCard.querySelector('[id^="wh-body-"]');
+                    if (body) body.style.display = '';
+                }
+            } else {
+                whCard.style.display = 'none';
+            }
         });
     });
 

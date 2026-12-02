@@ -851,8 +851,11 @@
         // 4. Build Table Rows
         var tbodyHtml = '';
 
-        // Initial Opening Balance Row
-        var openBalHtml = p.is_carton ? `<b>${s.opening_qty_display}</b><small class="text-muted d-block font-weight-normal">${numFmt(s.opening_qty, 2)} Pcs</small>` : numFmt(s.opening_qty, 2);
+        // Initial Opening Balance Row (pre-period balance prior to start_date)
+        var rowOpenQty = (s.row_opening_qty !== undefined) ? s.row_opening_qty : s.opening_qty;
+        var rowOpenDisplay = s.row_opening_qty_display || s.opening_qty_display;
+        var rowOpenVal = (s.row_opening_value !== undefined) ? s.row_opening_value : s.opening_value;
+        var openBalHtml = p.is_carton ? `<b>${rowOpenDisplay}</b><small class="text-muted d-block font-weight-normal">${numFmt(rowOpenQty, 2)} Pcs</small>` : numFmt(rowOpenQty, 2);
         var openValRateHtml = p.is_carton ? numFmt(p.cost_per_piece, 2) : numFmt(p.wholesale_price, 2);
 
         tbodyHtml += `
@@ -871,7 +874,7 @@
                 <td class="text-muted">-</td>
                 <td class="qty-bal" style="font-size:12.5px; color:#0369a1;">${openBalHtml}</td>
                 <td>${openValRateHtml}</td>
-                <td style="font-weight:700;">${numFmt(s.opening_value, 2)}</td>
+                <td style="font-weight:700;">${numFmt(rowOpenVal, 2)}</td>
                 <td><small class="text-muted">Balance prior to ${f.start_date}</small></td>
             </tr>
         `;
@@ -951,7 +954,10 @@
         $('#ledgerTableBody').html(tbodyHtml);
 
         // 5. Build Footer Totals Row
-        var footInQtyHtml = p.is_carton ? `<span class="qty-in">+${s.total_in_qty_display}</span><small class="text-muted d-block font-weight-normal">${numFmt(s.total_in_qty, 2)} Pcs</small>` : `+${numFmt(s.total_in_qty, 2)}`;
+        var tblInQty = (s.table_in_qty !== undefined) ? s.table_in_qty : s.total_in_qty;
+        var tblInDisplay = s.table_in_qty_display || s.total_in_qty_display;
+        var tblInVal = (s.table_in_value !== undefined) ? s.table_in_value : s.total_in_value;
+        var footInQtyHtml = p.is_carton ? `<span class="qty-in">+${tblInDisplay}</span><small class="text-muted d-block font-weight-normal">${numFmt(tblInQty, 2)} Pcs</small>` : `+${numFmt(tblInQty, 2)}`;
         var footOutQtyHtml = p.is_carton ? `<span class="qty-out">-${s.total_out_qty_display}</span><small class="text-muted d-block font-weight-normal">${numFmt(s.total_out_qty, 2)} Pcs</small>` : `-${numFmt(s.total_out_qty, 2)}`;
         var footClosingQtyHtml = p.is_carton ? `<span class="qty-bal" style="font-size:13.5px; background:#fef3c7; color:#92400e;">${s.closing_qty_display}</span><small class="text-muted d-block font-weight-normal">${numFmt(s.closing_qty, 2)} Pcs</small>` : `<span class="qty-bal" style="font-size:13.5px; background:#fef3c7; color:#92400e;">${numFmt(s.closing_qty, 2)}</span>`;
 
@@ -960,7 +966,7 @@
                 <td colspan="6" class="text-right pr-3 font-weight-bold">TOTAL PERIOD MOVEMENTS & CLOSING BALANCE:</td>
                 <td>${footInQtyHtml}</td>
                 <td class="text-muted">-</td>
-                <td class="font-weight-bold" style="color:#15803d;">${numFmt(s.total_in_value, 2)}</td>
+                <td class="font-weight-bold" style="color:#15803d;">${numFmt(tblInVal, 2)}</td>
                 <td>${footOutQtyHtml}</td>
                 <td class="text-muted">-</td>
                 <td class="font-weight-bold" style="color:#b91c1c;">${numFmt(s.total_out_value, 2)}</td>
@@ -1039,9 +1045,9 @@
             '0',
             '0',
             '0',
-            s.opening_qty,
+            (s.row_opening_qty !== undefined ? s.row_opening_qty : s.opening_qty),
             p.wholesale_price,
-            s.opening_value,
+            (s.row_opening_value !== undefined ? s.row_opening_value : s.opening_value),
             '"Opening balance prior to ' + f.start_date + '"'
         ]);
 
@@ -1075,9 +1081,9 @@
             '""',
             '""',
             '""',
-            s.total_in_qty,
+            (s.table_in_qty !== undefined ? s.table_in_qty : s.total_in_qty),
             '""',
-            s.total_in_value,
+            (s.table_in_value !== undefined ? s.table_in_value : s.total_in_value),
             s.total_out_qty,
             '""',
             s.total_out_value,
