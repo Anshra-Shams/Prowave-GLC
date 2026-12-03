@@ -467,6 +467,50 @@ class ReportingController extends Controller
             - (float)$priorJvDebits;
     }
 
+    /**
+     * Resolve account display string, bank flag, and narration text for a voucher (or single voucher row).
+     *
+     * @return array{account: string, is_bank: bool, narration: ?string}
+     */
+    private function resolveVoucherAccountAndNarration(array $rowAccountIds, array $narrationIds): array
+    {
+        $accountTitles = [];
+        $isBank = false;
+        foreach ($rowAccountIds as $accId) {
+            if ($accId && is_numeric($accId)) {
+                $acc = DB::table('accounts')
+                    ->leftJoin('account_heads', 'account_heads.id', '=', 'accounts.head_id')
+                    ->where('accounts.id', $accId)
+                    ->select('accounts.title', 'account_heads.name as head_name')
+                    ->first();
+                if ($acc) {
+                    $accountTitles[] = $acc->title;
+                    if ((isset($acc->head_name) && str_contains(strtolower($acc->head_name), 'bank'))
+                        || (isset($acc->title) && str_contains(strtolower($acc->title), 'bank'))
+                        || (isset($acc->title) && in_array(strtoupper($acc->title), ['HBL', 'MCB', 'UBL', 'MEEZAN', 'ALLIED', 'ASKARI']))) {
+                        $isBank = true;
+                    }
+                }
+            }
+        }
+
+        $narrTexts = [];
+        foreach ($narrationIds as $narrId) {
+            if ($narrId && is_numeric($narrId)) {
+                $narr = DB::table('narrations')->where('id', $narrId)->value('narration');
+                if ($narr) {
+                    $narrTexts[] = $narr;
+                }
+            }
+        }
+
+        return [
+            'account'   => !empty($accountTitles) ? implode(', ', $accountTitles) : ($isBank ? 'Bank A/c' : 'Cash'),
+            'is_bank'   => $isBank,
+            'narration' => !empty($narrTexts) ? implode(', ', $narrTexts) : null,
+        ];
+    }
+
     public function fetch_customer_ledger_new(Request $request)
     {
         $user       = auth()->user();
@@ -838,60 +882,70 @@ class ReportingController extends Controller
             ];
         }
 
-        // Add Receipt Vouchers
+        // Add Receipt Vouchers (emit one row per customer entry when a voucher has multiple rows for the same customer)
         foreach ($receiptsRaw as $rec) {
-            $creditAmt = \App\Services\VoucherService::getPartyAmount($rec, $customerId, 'customer');
-            if ($creditAmt <= 0) {
+            $partyRows = array_values(array_filter(
+                \App\Services\VoucherService::getPartyRows($rec, $customerId, 'customer'),
+                fn($r) => $r['amount'] > 0
+            ));
+            if (empty($partyRows)) {
                 continue;
             }
 
+            $partyIds      = \App\Services\VoucherService::safeDecodeArray($rec->party_id);
             $rowAccountIds = \App\Services\VoucherService::safeDecodeArray($rec->row_account_id);
+            $rowAmounts    = \App\Services\VoucherService::safeDecodeArray($rec->amount ?? null);
             $narrationIds  = \App\Services\VoucherService::safeDecodeArray($rec->narration_id);
+            $referenceNos  = \App\Services\VoucherService::safeDecodeArray($rec->reference_no ?? null);
+            $vno           = $rec->rvid ?? ('BRV-' . $rec->id);
+            $isMultiRow    = count($partyRows) > 1;
 
-            $accountTitles = [];
-            $isBank = false;
-            foreach ($rowAccountIds as $accId) {
-                if ($accId && is_numeric($accId)) {
-                    $acc = DB::table('accounts')->leftJoin('account_heads', 'account_heads.id', '=', 'accounts.head_id')->where('accounts.id', $accId)->select('accounts.title', 'account_heads.name as head_name')->first();
-                    if ($acc) {
-                        $accountTitles[] = $acc->title;
-                        if ((isset($acc->head_name) && str_contains(strtolower($acc->head_name), 'bank')) 
-                            || (isset($acc->title) && str_contains(strtolower($acc->title), 'bank'))
-                            || (isset($acc->title) && in_array(strtoupper($acc->title), ['HBL', 'MCB', 'UBL', 'MEEZAN', 'ALLIED', 'ASKARI']))) {
-                            $isBank = true;
-                        }
-                    }
+            foreach ($partyRows as $pRow) {
+                $idx       = $pRow['index'];
+                $creditAmt = $pRow['amount'];
+
+                // For multi-row vouchers, isolate row-level account/narration/reference when aligned with party rows
+                $targetAccIds = $rowAccountIds;
+                if ($isMultiRow && isset($rowAccountIds[$idx]) && (
+                    count($rowAccountIds) === count($partyIds)
+                    || (isset($rowAmounts[$idx]) && is_numeric($rowAmounts[$idx]) && abs((float)$rowAmounts[$idx] - $creditAmt) < 0.01)
+                )) {
+                    $targetAccIds = [$rowAccountIds[$idx]];
                 }
-            }
-            $accountStr = !empty($accountTitles) ? implode(', ', $accountTitles) : ($isBank ? 'Bank A/c' : 'Cash');
 
-            $narrTexts = [];
-            foreach ($narrationIds as $narrId) {
-                if ($narrId && is_numeric($narrId)) {
-                    $narr = DB::table('narrations')->where('id', $narrId)->value('narration');
-                    if ($narr) $narrTexts[] = $narr;
+                $targetNarrIds = $narrationIds;
+                if ($isMultiRow && count($narrationIds) === count($partyIds) && array_key_exists($idx, $narrationIds)) {
+                    $targetNarrIds = [$narrationIds[$idx]];
                 }
-            }
-            $narrText = !empty($narrTexts) ? implode(', ', $narrTexts) : null;
 
-            $vno    = $rec->rvid ?? ('BRV-' . $rec->id);
-            $desc   = $narrText ?? ($rec->remarks ?: ($isBank ? 'ONLINE / BANK RECEIVED' : 'CASH RECEIVED'));
-            $events[] = [
-                'sort_date' => $rec->receipt_date,
-                'type'      => 'receipt',
-                'priority'  => 3,
-                'data'      => [
-                    'voucher_id'   => $rec->id,
-                    'voucher_type' => 'receipt',
-                    'vno'          => $vno,
-                    'reference_no' => $rec->reference_no ?? '-',
-                    'account'      => $accountStr,
-                    'description'  => strtoupper($desc),
-                    'txn_date'     => $rec->receipt_date,
-                    'credit'       => $creditAmt,
-                    'is_bank'      => $isBank,
-                ],
-            ];
+                $targetRef = $rec->reference_no ?? '-';
+                if ($isMultiRow && count($referenceNos) === count($partyIds) && array_key_exists($idx, $referenceNos)) {
+                    $rowRef = trim((string)($referenceNos[$idx] ?? ''));
+                    $targetRef = $rowRef !== '' ? $rowRef : '-';
+                }
+
+                $resolved = $this->resolveVoucherAccountAndNarration($targetAccIds, $targetNarrIds);
+                $isBank   = $resolved['is_bank'];
+                $desc     = $resolved['narration'] ?? ($rec->remarks ?: ($isBank ? 'ONLINE / BANK RECEIVED' : 'CASH RECEIVED'));
+
+                $events[] = [
+                    'sort_date' => $rec->receipt_date,
+                    'type'      => 'receipt',
+                    'priority'  => 3,
+                    'data'      => [
+                        'voucher_id'   => $rec->id,
+                        'row_index'    => $idx,
+                        'voucher_type' => 'receipt',
+                        'vno'          => $vno,
+                        'reference_no' => $targetRef,
+                        'account'      => $resolved['account'],
+                        'description'  => strtoupper($desc),
+                        'txn_date'     => $rec->receipt_date,
+                        'credit'       => $creditAmt,
+                        'is_bank'      => $isBank,
+                    ],
+                ];
+            }
         }
 
         // Add Payment Vouchers (discounts, tour expense, etc.)
@@ -903,35 +957,10 @@ class ReportingController extends Controller
 
             $rowAccountIds = \App\Services\VoucherService::safeDecodeArray($pv->row_account_id);
             $narrationIds  = \App\Services\VoucherService::safeDecodeArray($pv->narration_id);
-
-            $accountTitles = [];
-            $isBank = false;
-            foreach ($rowAccountIds as $accId) {
-                if ($accId && is_numeric($accId)) {
-                    $acc = DB::table('accounts')->leftJoin('account_heads', 'account_heads.id', '=', 'accounts.head_id')->where('accounts.id', $accId)->select('accounts.title', 'account_heads.name as head_name')->first();
-                    if ($acc) {
-                        $accountTitles[] = $acc->title;
-                        if ((isset($acc->head_name) && str_contains(strtolower($acc->head_name), 'bank')) 
-                            || (isset($acc->title) && str_contains(strtolower($acc->title), 'bank'))
-                            || (isset($acc->title) && in_array(strtoupper($acc->title), ['HBL', 'MCB', 'UBL', 'MEEZAN', 'ALLIED', 'ASKARI']))) {
-                            $isBank = true;
-                        }
-                    }
-                }
-            }
-            $accountStr = !empty($accountTitles) ? implode(', ', $accountTitles) : ($isBank ? 'Bank A/c' : 'Cash');
-
-            $narrTexts = [];
-            foreach ($narrationIds as $narrId) {
-                if ($narrId && is_numeric($narrId)) {
-                    $narr = DB::table('narrations')->where('id', $narrId)->value('narration');
-                    if ($narr) $narrTexts[] = $narr;
-                }
-            }
-            $narrText = !empty($narrTexts) ? implode(', ', $narrTexts) : null;
+            $resolved      = $this->resolveVoucherAccountAndNarration($rowAccountIds, $narrationIds);
 
             $vno  = $pv->pvid ?? ('PV-' . $pv->id);
-            $desc = $narrText ?? ($pv->remarks ?: 'PAYMENT VOUCHER');
+            $desc = $resolved['narration'] ?? ($pv->remarks ?: 'PAYMENT VOUCHER');
             $events[] = [
                 'sort_date' => $pv->receipt_date,
                 'type'      => 'payment_voucher',
@@ -941,11 +970,11 @@ class ReportingController extends Controller
                     'voucher_type' => 'payment_voucher',
                     'vno'          => $vno,
                     'reference_no' => $pv->reference_no ?? '-',
-                    'account'      => $accountStr,
+                    'account'      => $resolved['account'],
                     'description'  => strtoupper($desc),
                     'txn_date'     => $pv->receipt_date,
                     'credit'       => $creditAmt,
-                    'is_bank'      => $isBank,
+                    'is_bank'      => $resolved['is_bank'],
                 ],
             ];
         }
@@ -1029,7 +1058,12 @@ class ReportingController extends Controller
                 return $timeCompare;
             }
 
-            return ($a['data']['sale_id'] ?? ($a['data']['voucher_id'] ?? 0)) - ($b['data']['sale_id'] ?? ($b['data']['voucher_id'] ?? 0));
+            $idA = (int)($a['data']['sale_id'] ?? ($a['data']['voucher_id'] ?? 0));
+            $idB = (int)($b['data']['sale_id'] ?? ($b['data']['voucher_id'] ?? 0));
+            if ($idA !== $idB) {
+                return $idA - $idB;
+            }
+            return (int)($a['data']['row_index'] ?? 0) - (int)($b['data']['row_index'] ?? 0);
         });
 
         // ══════════════════════════════════════════════════════════════════
@@ -2942,7 +2976,102 @@ class ReportingController extends Controller
                 ];
             });
 
-            return response()->json($formattedSales);
+            // ================= DIRECT SALE RETURNS (sale_id IS NULL / is_direct = 1) =================
+            $directReturnsQuery = SalesReturn::with([
+                'customerRelation',
+                'branch',
+            ])->where(function ($q) {
+                $q->whereNull('sale_id')->orWhere('is_direct', 1);
+            });
+
+            if ($user && ! $user->hasRole('super admin')) {
+                $userBranch = $user->branch_id ?? null;
+                if ($userBranch) {
+                    $directReturnsQuery->where('branch_id', $userBranch);
+                }
+            } else {
+                if ($request->filled('branch_id')) {
+                    $directReturnsQuery->where('branch_id', (int) $request->branch_id);
+                }
+            }
+
+            if ($start && $end) {
+                $directReturnsQuery->whereBetween(DB::raw('DATE(created_at)'), [$start, $end]);
+            }
+
+            if ($request->filled('customer_id') && $request->customer_id !== 'all') {
+                $directReturnsQuery->where('customer_id', (int) $request->customer_id);
+            }
+
+            $matchedSaleIds = $sales->pluck('id')->all();
+            $directReturns = $directReturnsQuery->orderBy('created_at', 'asc')->get()
+                ->reject(function ($sr) use ($matchedSaleIds) {
+                    return !empty($sr->sale_id) && in_array((int) $sr->sale_id, $matchedSaleIds, true);
+                });
+
+            $formattedDirectReturns = $directReturns->map(function ($sr) {
+                $customerName = 'Walk-in Customer';
+                if ($sr->customerRelation && !empty($sr->customerRelation->customer_name)) {
+                    $customerName = $sr->customerRelation->customer_name;
+                } elseif (!empty($sr->customer) && !is_numeric($sr->customer)) {
+                    $customerName = $sr->customer;
+                }
+
+                $branchName = $sr->branch ? ($sr->branch->name ?? $sr->branch->branch_name ?? '') : '';
+                $returnAmount = floatval($sr->total_net ?? 0);
+
+                return [
+                    'id' => 'DR-' . $sr->id,
+                    'is_direct_return' => true,
+                    'refund_type' => $sr->refund_type ?? 'credit',
+                    'invoice_no' => $sr->reference ?? ('RET-' . $sr->id),
+                    'manual_invoice' => null,
+                    'created_at' => $sr->created_at,
+                    'customer_id' => $sr->customer_id,
+                    'customer_name' => $customerName,
+                    'party_type' => null,
+                    'address' => null,
+                    'tel' => null,
+                    'remarks' => $sr->return_note,
+                    'branch_id' => $sr->branch_id ?? null,
+                    'branch_name' => $branchName,
+
+                    'sub_total1' => 0,
+                    'sub_total2' => 0,
+                    'discount_percent' => 0,
+                    'discount_amount' => 0,
+                    'total_balance' => 0,
+                    'total_net' => 0,
+
+                    'receipt1' => 0,
+                    'receipt2' => 0,
+                    'final_balance1' => 0,
+                    'final_balance2' => 0,
+
+                    'items' => [],
+                    'items_count' => 0,
+                    'total_qty' => 0,
+                    'total_items_amount' => 0,
+
+                    'returns' => [[
+                        'reference' => $sr->reference ?? ('RET-' . $sr->id),
+                        'product' => $sr->product,
+                        'qty' => $sr->qty,
+                        'total_net' => $returnAmount,
+                    ]],
+                    'returns_count' => 1,
+                    'total_returns_amount' => $returnAmount,
+                ];
+            });
+
+            $allRows = collect($formattedSales->all())
+                ->concat(collect($formattedDirectReturns->all()))
+                ->sortBy(function ($row) {
+                    return $row['created_at'] ? strtotime((string) $row['created_at']) : 0;
+                })
+                ->values();
+
+            return response()->json($allRows);
         }
 
         return view('admin_panel.reporting.sale_report');

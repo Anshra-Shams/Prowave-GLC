@@ -2,37 +2,23 @@
 
 @section('content')
 <style>
-    :root {
-        --inv-navy: #0f1f38;
-        --inv-navy-light: #1e3a5f;
-        --inv-gold: #c8973a;
-        --inv-emerald: #059669;
-        --inv-slate: #475569;
-        --inv-border: #cbd5e1;
-        --inv-bg: #f8fafc;
+    body {
+        font-family: 'Inter', Arial, Helvetica, sans-serif;
+        background: #f4f6f9;
+        color: #000;
     }
 
     .inv-wrapper {
-        background-color: #f1f5f9;
+        background-color: #f4f6f9;
         min-height: 100vh;
-        padding: 1.5rem 0 3rem 0;
-        font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    }
-
-    .inv-card {
-        background: #ffffff;
-        border-radius: 12px;
-        box-shadow: 0 10px 25px -5px rgba(15, 31, 56, 0.12);
-        overflow: hidden;
-        max-width: 980px;
-        margin: 0 auto;
-        border: 1px solid var(--inv-border);
+        padding: 1rem 0 2.5rem 0;
+        color: #000;
     }
 
     /* Top Action Bar */
     .inv-toolbar {
         max-width: 980px;
-        margin: 0 auto 1.25rem auto;
+        margin: 0 auto 0.85rem auto;
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -40,239 +26,283 @@
         gap: 0.75rem;
     }
 
-    /* Header Banner */
-    .inv-header-banner {
-        background: linear-gradient(135deg, var(--inv-navy) 0%, var(--inv-navy-light) 100%);
-        color: #ffffff;
-        padding: 2.25rem 2.5rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        border-bottom: 4px solid var(--inv-gold);
+    /* Main White Document Card (Sale Invoice Style) */
+    .invoice-wrapper {
+        background: #fff;
+        padding: 18px 24px;
+        max-width: 980px;
+        margin: 0 auto;
+        border-radius: 6px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        color: #000;
     }
 
-    .inv-brand-title {
-        font-size: 1.45rem;
-        font-weight: 900;
-        letter-spacing: -0.5px;
-        color: #ffffff !important;
-        margin-bottom: 3px;
-        text-transform: uppercase;
-    }
-
-    .inv-brand-sub {
-        font-size: 0.78rem;
-        color: rgba(255, 255, 255, 0.85);
-        font-weight: 500;
-    }
-
-    .inv-doc-badge {
-        padding: 4px 12px;
-        border-radius: 5px;
-        font-size: 0.7rem;
+    .invoice-badge-title {
+        font-size: 22px;
         font-weight: 800;
         letter-spacing: 1px;
+        color: #000;
+        line-height: 1.1;
         text-transform: uppercase;
-        display: inline-block;
+        margin: 0;
     }
 
-    .inv-doc-badge.badge-paid {
-        background: rgba(16, 185, 129, 0.2);
-        border: 1px solid #10b981;
-        color: #a7f3d0;
+    .invoice-badge-box {
+        border: 2px solid #000;
+        border-radius: 6px;
+        padding: 5px 14px;
+        text-align: center;
+        background: #fff;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
     }
 
-    .inv-doc-badge.badge-partial {
-        background: rgba(245, 158, 11, 0.25);
-        border: 1px solid #f59e0b;
-        color: #fef08a;
+    .invoice-badge-inv {
+        font-size: 15px;
+        font-weight: 800;
+        color: #000;
     }
 
-    .inv-doc-badge.badge-unpaid {
-        background: rgba(239, 68, 68, 0.2);
-        border: 1px solid #ef4444;
-        color: #fca5a5;
+    .invoice-badge-date {
+        font-size: 14px;
+        font-weight: 700;
+        color: #000;
     }
 
-    .inv-meta-tag {
-        background: rgba(255, 255, 255, 0.1);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        padding: 10px 18px;
-        border-radius: 8px;
-        text-align: right;
+    .inv-branch-line {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #000;
+        margin-top: 4px;
     }
 
-    /* Information Cards Grid */
+    .inv-sub-meta {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #000;
+        margin-top: 4px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .header-divider {
+        border-top: 2px dashed #000;
+        margin: 10px 0 12px 0;
+    }
+
+    /* Info Boxes Grid (Sale Invoice Black-Bordered Style) */
     .inv-info-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 1.25rem;
-        padding: 1.75rem 2.5rem;
-        background: #ffffff;
-        border-bottom: 1px solid var(--inv-border);
+        gap: 10px;
+        margin-bottom: 10px;
     }
 
     .inv-info-box {
-        padding: 1rem 1.25rem;
-        border-radius: 8px;
-        background: var(--inv-bg);
-        border: 1px solid var(--inv-border);
-        border-top: 3px solid var(--inv-navy-light);
+        border: 2px solid #000;
+        border-radius: 5px;
+        padding: 8px 12px;
+        background: #fafafa;
+        color: #000;
     }
 
-    .inv-info-box.vendor-box { border-top-color: var(--inv-emerald); }
-    .inv-info-box.dest-box { border-top-color: var(--inv-gold); }
-
     .inv-info-label {
-        font-size: 0.65rem;
+        font-size: 11px;
         font-weight: 800;
-        color: var(--inv-slate);
+        color: #000;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.4px;
+        border-bottom: 1.5px solid #000;
+        padding-bottom: 3px;
         margin-bottom: 5px;
-        display: flex;
-        align-items: center;
-        gap: 6px;
     }
 
     .inv-info-value {
-        font-size: 0.95rem;
+        font-size: 15px;
         font-weight: 800;
-        color: var(--inv-navy);
+        color: #000;
         line-height: 1.3;
     }
 
     .inv-info-sub {
-        font-size: 0.75rem;
-        color: #64748b;
-        margin-top: 3px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #1e293b;
+        margin-top: 2px;
     }
 
-    /* Table Styling */
-    .inv-table {
+    /* Main Items Table (Sale Invoice Style) */
+    .invoice-table {
         width: 100%;
         border-collapse: collapse;
+        border: 2px solid #000;
+        margin-top: 8px;
     }
 
-    .inv-table thead th {
-        background: var(--inv-navy) !important;
-        color: #ffffff !important;
-        font-size: 0.7rem;
+    .invoice-table thead th {
+        border: 2px solid #000;
+        padding: 7px 8px;
+        background: #f8fafc;
+        color: #000;
+        font-size: 13px;
         font-weight: 800;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
-        padding: 11px 14px;
-        border: none;
-    }
-
-    .inv-table tbody td {
-        padding: 11px 14px;
-        border-bottom: 1px solid #cbd5e1;
-        font-size: 0.85rem;
         vertical-align: middle;
-        color: #1e293b;
+        line-height: 1.2;
     }
 
-    .inv-table tbody tr:nth-child(even) {
-        background-color: #f8fafc;
+    .invoice-table tbody td {
+        border: 2px solid #000;
+        padding: 6px 8px;
+        font-size: 14px;
+        color: #000;
+        vertical-align: middle;
+        line-height: 1.3;
     }
 
-    .inv-table tbody tr:hover {
-        background-color: #f1f5f9;
-    }
-
-    .inv-table tfoot td {
-        background: #f1f5f9;
+    .invoice-table tfoot td {
+        border: 2px solid #000;
+        padding: 7px 8px;
+        background: #f8fafc;
+        color: #000;
         font-weight: 800;
-        border-top: 2px solid var(--inv-navy);
-        border-bottom: 2px solid var(--inv-navy);
-        padding: 10px 14px;
+        font-size: 14px;
+        vertical-align: middle;
     }
 
-    .item-title { font-weight: 700; color: var(--inv-navy); font-size: 0.9rem; }
-    .item-brand { font-size: 0.75rem; color: #64748b; text-transform: uppercase; font-weight: 600; }
-
-    /* Summary Section */
-    .inv-summary-section {
-        padding: 1.75rem 2.5rem;
-        background: #ffffff;
-        border-top: 1px solid var(--inv-border);
+    .item-title {
+        font-weight: 800;
+        color: #000;
+        font-size: 14px;
     }
 
-    .inv-note-box {
-        background: var(--inv-bg);
-        border: 1px dashed var(--inv-slate);
-        border-radius: 8px;
-        padding: 1rem 1.25rem;
+    .item-brand {
+        font-size: 11.5px;
+        color: #334155;
+        text-transform: uppercase;
+        font-weight: 700;
     }
 
-    .payment-history-card {
-        background: #fbfcfe;
-        border: 1px solid #e2e8f0;
-        border-radius: 8px;
-        padding: 1rem 1.25rem;
+    .inv-chip {
+        display: inline-block;
+        border: 1.5px solid #000;
+        background: #fff;
+        color: #000;
+        border-radius: 4px;
+        padding: 1px 6px;
+        font-size: 10px;
+        font-weight: 800;
     }
 
-    .inv-summary-row {
+    /* Summary & Payment Details Section */
+    .inv-summary-flex {
         display: flex;
         justify-content: space-between;
-        align-items: center;
-        padding: 6px 0;
-        font-size: 0.875rem;
-        color: #475569;
-        font-weight: 600;
+        align-items: flex-start;
+        gap: 20px;
+        margin-top: 12px;
+        page-break-inside: avoid;
     }
 
-    .inv-summary-total {
-        margin-top: 10px;
-        padding-top: 10px;
-        border-top: 2px solid var(--inv-navy);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 1.15rem;
-        font-weight: 900;
-        color: var(--inv-emerald);
+    .inv-summary-left {
+        width: 45%;
     }
 
-    .inv-due-box {
-        background: #fef2f2;
-        border: 1px solid #fca5a5;
-        color: #991b1b;
-        padding: 8px 14px;
-        border-radius: 6px;
+    .inv-summary-right {
+        width: 52%;
+    }
+
+    .summary-table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 2px solid #000;
+        font-size: 14.5px;
+        font-weight: 700;
+        color: #000;
+    }
+
+    .summary-table td {
+        padding: 6px 10px;
+        border: 2px solid #000;
+        line-height: 1.3;
+        font-size: 14.5px;
+    }
+
+    .payment-remarks-title {
+        font-size: 15.5px;
         font-weight: 800;
-        font-size: 0.95rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-top: 10px;
+        color: #000;
+        margin-bottom: 0;
     }
 
-    .inv-cleared-box {
-        background: #ecfdf5;
-        border: 1px solid #a7f3d0;
-        color: #065f46;
-        padding: 8px 14px;
-        border-radius: 6px;
+    .paid-badge {
+        display: inline-block;
+        padding: 3px 8px;
+        border-radius: 4px;
+        font-size: 11.5px;
         font-weight: 800;
-        font-size: 0.9rem;
-        text-align: center;
-        margin-top: 10px;
+        letter-spacing: 0.5px;
+        text-transform: uppercase;
     }
 
-    .inv-paid-badge {
-        background: #ecfdf5;
-        border: 1px solid #a7f3d0;
-        color: #065f46;
-        padding: 8px 14px;
-        border-radius: 6px;
+    .payment-remarks-line {
+        border-top: 2px solid #000;
+        margin: 4px 0 8px 0;
+        width: 100%;
+    }
+
+    .payment-history-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 8px;
+        font-size: 12.5px;
+    }
+
+    .payment-history-table th {
+        border-bottom: 1.5px solid #000;
+        padding: 4px 6px;
+        font-size: 11px;
         font-weight: 800;
-        font-size: 0.85rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-top: 8px;
+        text-transform: uppercase;
+        color: #000;
+    }
+
+    .payment-history-table td {
+        border-bottom: 1px dashed #94a3b8;
+        padding: 5px 6px;
+        font-weight: 700;
+        color: #000;
+    }
+
+    .payment-history-table tfoot td {
+        border-top: 1.5px solid #000;
+        border-bottom: none;
+        padding: 5px 6px;
+        font-weight: 800;
+        color: #000;
+    }
+
+    .inv-note-inline {
+        border: 1.5px dashed #000;
+        border-radius: 5px;
+        padding: 6px 10px;
+        background: #fafafa;
+        font-size: 12.5px;
+        color: #000;
+        margin-bottom: 8px;
+    }
+
+    .amount-in-words {
+        font-size: 14.5px;
+        font-weight: 800;
+        color: #000;
+        line-height: 1.4;
+        background: #f8fafc;
+        padding: 6px 12px;
+        border-radius: 5px;
+        border: 2px solid #000;
     }
 
     /* Signature Section */
@@ -280,48 +310,169 @@
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 2rem;
-        padding: 3rem 2.5rem 1.5rem;
+        padding: 2.25rem 0.5rem 0.25rem;
         text-align: center;
     }
 
     .inv-sig-line {
-        border-top: 1.5px solid #cbd5e1;
-        padding-top: 6px;
-        font-size: 0.725rem;
+        border-top: 1.5px solid #000;
+        padding-top: 5px;
+        font-size: 11.5px;
         font-weight: 800;
         text-transform: uppercase;
-        color: var(--inv-slate);
-        letter-spacing: 0.05em;
+        color: #000;
+        letter-spacing: 0.04em;
     }
 
-    .inv-footer-bar {
-        padding: 1rem 2.5rem;
-        background: #f8fafc;
-        border-top: 1px solid var(--inv-border);
-        text-align: center;
-        font-size: 0.75rem;
-        color: #94a3b8;
+    @media (max-width: 768px) {
+        .inv-info-grid {
+            grid-template-columns: 1fr;
+        }
+        .inv-summary-flex {
+            flex-direction: column;
+        }
+        .inv-summary-left,
+        .inv-summary-right {
+            width: 100%;
+        }
     }
 
-    /* Print Styles */
+    /* Print Styles (Matching Sale Invoice) */
     @media print {
-        .no-print { display: none !important; }
-        body { background: #ffffff !important; }
-        .inv-wrapper { padding: 0 !important; background: #ffffff !important; }
-        .inv-card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; max-width: 100% !important; border-radius: 0 !important; }
-        .inv-header-banner { background: #0f1f38 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-        .inv-table thead th { background: #0f1f38 !important; color: #ffffff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-        .modal, .modal-backdrop { display: none !important; }
+        nav.rt_nav_header,
+        .rt_nav_header,
+        .top_nav,
+        .nav-bottom,
+        footer,
+        .footer-area,
+        .no-print,
+        .navbar,
+        .header,
+        .sidebar,
+        .navbar-toggler,
+        .modal,
+        .modal-backdrop {
+            display: none !important;
+            height: 0 !important;
+            visibility: hidden !important;
+        }
+
+        * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            color-adjust: exact !important;
+        }
+
+        body {
+            background: #ffffff !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            color: #000000 !important;
+        }
+
+        .container-scroller,
+        .main-content,
+        .main-content-inner,
+        .content-wrapper,
+        .container-fluid,
+        .inv-wrapper {
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #ffffff !important;
+            min-height: auto !important;
+        }
+
+        .invoice-wrapper {
+            box-shadow: none !important;
+            max-width: 100% !important;
+            width: 100% !important;
+            margin: 0 auto !important;
+            padding: 10px 14px !important;
+            border: none !important;
+            color: #000000 !important;
+        }
+
+        @page {
+            size: A4 portrait;
+            margin: 8mm 8mm;
+        }
+
+        .invoice-badge-box {
+            border: 2.5px solid #000000 !important;
+            background: #ffffff !important;
+        }
+
+        .invoice-badge-title {
+            font-size: 24px !important;
+            font-weight: 900 !important;
+            color: #000000 !important;
+        }
+
+        .header-divider {
+            border-top: 2.5px dashed #000000 !important;
+        }
+
+        .inv-info-box {
+            border: 2px solid #000000 !important;
+            background: #ffffff !important;
+            color: #000000 !important;
+        }
+
+        .invoice-table {
+            border: 2.5px solid #000000 !important;
+        }
+
+        .invoice-table thead th {
+            background-color: #ededed !important;
+            color: #000000 !important;
+            border: 2px solid #000000 !important;
+            font-weight: 900 !important;
+        }
+
+        .invoice-table tbody td,
+        .invoice-table tfoot td {
+            color: #000000 !important;
+            border: 2px solid #000000 !important;
+        }
+
+        .summary-table {
+            border: 2.5px solid #000000 !important;
+        }
+
+        .summary-table td {
+            border: 2px solid #000000 !important;
+            color: #000000 !important;
+        }
+
+        .payment-remarks-line {
+            border-top: 2.5px solid #000000 !important;
+        }
+
+        .paid-badge {
+            border: 1.5px solid #000000 !important;
+            color: #000000 !important;
+            background: #ffffff !important;
+        }
+
+        .amount-in-words {
+            color: #000000 !important;
+            border: 2px solid #000000 !important;
+            background: #ffffff !important;
+        }
+
+        tr {
+            page-break-inside: avoid;
+        }
     }
 </style>
 
 <div class="inv-wrapper">
     <div class="container-fluid px-3">
-        
+
         {{-- Top Toolbar --}}
         <div class="inv-toolbar no-print">
             <div class="d-flex align-items-center gap-2">
-                <a href="{{ route('Purchase.home') }}" class="btn btn-sm btn-outline-dark font-weight-bold" style="border-radius: 6px;">
+                <a href="{{ route('Purchase.home') }}" class="btn btn-sm btn-outline-dark font-weight-bold" style="border-radius: 6px; background: #fff;">
                     <i class="fas fa-arrow-left me-1"></i> Back to Purchases
                 </a>
                 <span class="text-muted">|</span>
@@ -329,7 +480,7 @@
             </div>
             <div class="d-flex gap-2 flex-wrap">
                 @can('purchase.edit')
-                    <a href="{{ route('purchase.edit', $purchase->id) }}" class="btn btn-sm btn-outline-primary font-weight-bold shadow-sm" style="border-radius: 6px;">
+                    <a href="{{ route('purchase.edit', $purchase->id) }}" class="btn btn-sm btn-outline-primary font-weight-bold shadow-sm" style="border-radius: 6px; background: #fff;">
                         <i class="fas fa-edit me-1"></i> Edit Purchase
                     </a>
                 @endcan
@@ -340,316 +491,315 @@
                     </button>
                 @endif
 
-                <button onclick="window.print()" class="btn btn-sm btn-dark font-weight-bold shadow-sm" style="border-radius: 6px;">
-                    <i class="fas fa-print me-1"></i> Print Invoice
+                <button onclick="shareWhatsApp()" class="btn btn-sm btn-outline-success font-weight-bold shadow-sm" style="border-color:#25D366; color:#25D366; background: #fff; border-radius: 6px;">
+                    <i class="fab fa-whatsapp me-1"></i> WhatsApp
                 </button>
-                <button onclick="exportPDF()" class="btn btn-sm btn-danger font-weight-bold shadow-sm" style="border-radius: 6px;">
+                <button onclick="exportPDF()" class="btn btn-sm btn-outline-danger font-weight-bold shadow-sm" style="background: #fff; border-radius: 6px;">
                     <i class="fas fa-file-pdf me-1"></i> Download PDF
                 </button>
-                <button onclick="shareWhatsApp()" class="btn btn-sm text-white font-weight-bold shadow-sm" style="background: #25D366; border-radius: 6px;">
-                    <i class="fab fa-whatsapp me-1"></i> Share WhatsApp
+                <button onclick="window.print()" class="btn btn-sm btn-dark px-3 font-weight-bold shadow-sm" style="border-radius: 6px;">
+                    <i class="fas fa-print me-1"></i> Print Invoice
                 </button>
             </div>
         </div>
 
         {{-- Main Invoice Document Card --}}
-        <div id="pi-content" class="inv-card">
-            
-            {{-- Header Banner --}}
-            <div class="inv-header-banner">
+        <div id="pi-content" class="invoice-wrapper">
+
+            {{-- HEADER SECTION (Sale Invoice Style) --}}
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
                 <div>
-                    <div class="d-flex align-items-center gap-3 mb-2">
-                        <h1 class="inv-brand-title">PURCHASE INVOICE</h1>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <h1 class="invoice-badge-title">PURCHASE INVOICE</h1>
                         @if($purchase->due_amount <= 0)
-                            <span class="inv-doc-badge badge-paid">
-                                <i class="fas fa-check-circle me-1"></i> FULLY PAID & SETTLED
+                            <span class="paid-badge" style="background: #166534; color: #fff;">
+                                FULLY PAID &amp; SETTLED
                             </span>
                         @elseif($purchase->paid_amount > 0)
-                            <span class="inv-doc-badge badge-partial">
-                                <i class="fas fa-adjust me-1"></i> PARTIAL PAID (DUE: Rs. {{ number_format($purchase->due_amount, 2) }})
+                            <span class="paid-badge" style="background: #d97706; color: #fff;">
+                                PARTIAL PAID (DUE: Rs. {{ number_format($purchase->due_amount, 2) }})
                             </span>
                         @else
-                            <span class="inv-doc-badge badge-unpaid">
-                                <i class="fas fa-clock me-1"></i> UNPAID / ON CREDIT
+                            <span class="paid-badge" style="background: #b91c1c; color: #fff;">
+                                UNPAID / ON CREDIT
                             </span>
                         @endif
                     </div>
-                    <div class="inv-brand-sub d-flex gap-3 align-items-center flex-wrap">
-                        <span><i class="fas fa-barcode me-1" style="color: var(--inv-gold);"></i> INVOICE NO: <strong>{{ $purchase->invoice_no }}</strong></span>
-                        @if(!empty($purchase->manual_invoice))
-                            <span class="ms-2"><i class="fas fa-file-invoice me-1" style="color: #67e8f9;"></i> M. BILL#: <strong>{{ $purchase->manual_invoice }}</strong></span>
-                        @endif
-                        @if(!empty($purchase->vendor_invoice_no))
-                            <span class="ms-2"><i class="fas fa-receipt me-1" style="color: #fde047;"></i> VENDOR INV#: <strong>{{ $purchase->vendor_invoice_no }}</strong></span>
-                        @endif
+                    <div class="inv-branch-line">
+                        {{ $purchase->branch->name ?? 'Ameen & Sons Main' }} &mdash; {{ $purchase->branch->address ?? 'Corporate Procurement HQ' }}
                     </div>
+                    @if(!empty($purchase->manual_invoice) || !empty($purchase->vendor_invoice_no))
+                        <div class="inv-sub-meta">
+                            @if(!empty($purchase->manual_invoice))
+                                <span>M. BILL#: <strong>{{ $purchase->manual_invoice }}</strong></span>
+                            @endif
+                            @if(!empty($purchase->vendor_invoice_no))
+                                <span>VENDOR INV#: <strong>{{ $purchase->vendor_invoice_no }}</strong></span>
+                            @endif
+                        </div>
+                    @endif
                 </div>
-                <div class="inv-meta-tag">
-                    <div class="font-weight-bold text-uppercase" style="font-size: 13px; color: #ffffff;">
-                        <i class="fas fa-building me-1 text-warning"></i> {{ $purchase->branch->name ?? 'Ameen & Sons Main' }}
-                    </div>
-                    <div style="font-size: 11px; color: rgba(255,255,255,0.75);" class="mt-1">
-                        <i class="fas fa-map-marker-alt me-1"></i> {{ $purchase->branch->address ?? 'Corporate Procurement HQ' }}
-                    </div>
+
+                <div class="invoice-badge-box">
+                    <span class="invoice-badge-inv">INV #: {{ $purchase->invoice_no }}</span>
+                    <span style="border-right: 1.5px solid #000; height: 14px; display: inline-block;"></span>
+                    <span class="invoice-badge-date">DATE: {{ \Carbon\Carbon::parse($purchase->purchase_date)->format('d M Y') }}</span>
                 </div>
             </div>
 
-            {{-- 3-Box Information Grid --}}
+            {{-- DASHED DIVIDER --}}
+            <div class="header-divider"></div>
+
+            {{-- 3-BOX INFORMATION GRID --}}
             <div class="inv-info-grid">
-                {{-- Box 1: Invoice Meta --}}
+                {{-- Box 1: Invoice Details --}}
                 <div class="inv-info-box">
-                    <div class="inv-info-label"><i class="fas fa-calendar-alt text-primary"></i> Invoice Details</div>
+                    <div class="inv-info-label">Invoice Details</div>
                     <div class="inv-info-value">{{ \Carbon\Carbon::parse($purchase->purchase_date)->format('d M, Y') }}</div>
                     <div class="inv-info-sub">Type: <strong>{{ ucfirst($purchase->purchase_type ?? 'local') }} Purchase</strong></div>
                     @if(!empty($purchase->manual_invoice))
-                        <div class="inv-info-sub mt-1"><i class="fas fa-file-invoice text-primary me-1"></i> M. Bill#: <strong class="text-dark">{{ $purchase->manual_invoice }}</strong></div>
+                        <div class="inv-info-sub">M. Bill#: <strong>{{ $purchase->manual_invoice }}</strong></div>
                     @endif
                     @if(!empty($purchase->vendor_invoice_no))
-                        <div class="inv-info-sub mt-1"><i class="fas fa-receipt text-warning me-1"></i> Vendor Inv#: <strong class="text-dark">{{ $purchase->vendor_invoice_no }}</strong></div>
+                        <div class="inv-info-sub">Vendor Inv#: <strong>{{ $purchase->vendor_invoice_no }}</strong></div>
                     @endif
-                    
                     @if($purchase->inwardGatepasses && $purchase->inwardGatepasses->count() > 0)
-                        <div class="mt-2 pt-2 border-top">
-                            <div class="inv-info-label" style="font-size: 9px; color: #2563eb;">Gatepass Ref</div>
-                            <div class="small font-weight-bold text-dark">
-                                {{ $purchase->inwardGatepasses->map(function($ig) { 
-                                    return 'GP-' . str_pad($ig->id, 4, '0', STR_PAD_LEFT); 
+                        <div class="inv-info-sub mt-1 pt-1" style="border-top: 1px dashed #000;">
+                            Gatepass Ref:
+                            <strong>
+                                {{ $purchase->inwardGatepasses->map(function($ig) {
+                                    return 'GP-' . str_pad($ig->id, 4, '0', STR_PAD_LEFT);
                                 })->implode(', ') }}
-                            </div>
+                            </strong>
                         </div>
                     @endif
                 </div>
 
-                {{-- Box 2: Vendor / Supplier / Customer --}}
-                <div class="inv-info-box vendor-box">
+                {{-- Box 2: Supplier / Vendor / Customer --}}
+                <div class="inv-info-box">
                     @if($purchase->party_type === 'customer' || $purchase->customer_id)
-                        <div class="inv-info-label"><i class="fas fa-user text-primary"></i> Customer / Contra Party</div>
-                        <div class="inv-info-value text-uppercase" style="color: #0284c7;">
+                        <div class="inv-info-label">Customer / Contra Party</div>
+                        <div class="inv-info-value text-uppercase">
                             {{ $purchase->customer->customer_name ?? $purchase->vendor_name ?? 'Customer' }}
                         </div>
-                        <div class="inv-info-sub"><i class="fas fa-phone-alt me-1 text-muted"></i> {{ $purchase->customer->mobile ?? 'N/A' }}</div>
+                        <div class="inv-info-sub">Phone: <strong>{{ $purchase->customer->mobile ?? 'N/A' }}</strong></div>
                     @else
-                        <div class="inv-info-label"><i class="fas fa-truck text-success"></i> Supplier / Vendor</div>
-                        <div class="inv-info-value text-uppercase" style="color: var(--inv-emerald);">
+                        <div class="inv-info-label">Supplier / Vendor</div>
+                        <div class="inv-info-value text-uppercase">
                             {{ $purchase->vendor->name ?? $purchase->vendor_name ?? 'Local Market Supplier' }}
                         </div>
-                        <div class="inv-info-sub"><i class="fas fa-phone-alt me-1 text-muted"></i> {{ $purchase->vendor->phone ?? 'Walk-In Market' }}</div>
+                        <div class="inv-info-sub">Phone: <strong>{{ $purchase->vendor->phone ?? 'Walk-In Market' }}</strong></div>
                     @endif
                 </div>
 
-                {{-- Box 3: Warehouse / Destination --}}
-                <div class="inv-info-box dest-box">
-                    <div class="inv-info-label"><i class="fas fa-warehouse text-warning"></i> Destination Warehouse</div>
+                {{-- Box 3: Destination Warehouse --}}
+                <div class="inv-info-box">
+                    <div class="inv-info-label">Destination Warehouse</div>
                     <div class="inv-info-value">{{ $purchase->warehouse->warehouse_name ?? 'Branch Direct Display' }}</div>
-                    <div class="inv-info-sub"><i class="fas fa-map-pin me-1 text-muted"></i> {{ $purchase->warehouse->location ?? 'Branch Inventory' }}</div>
+                    <div class="inv-info-sub">{{ $purchase->warehouse->location ?? 'Branch Inventory' }}</div>
                 </div>
             </div>
 
-            {{-- Table Section --}}
-            <div class="inv-table-wrapper">
-                <table class="inv-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 45px; text-align: center;">#</th>
-                            <th style="text-align: left;">Product Description</th>
-                            <th style="text-align: center; width: 120px;">Packing</th>
-                            <th style="text-align: center; width: 90px;">Qty</th>
-                            <th style="text-align: right; width: 110px;">Unit Rate</th>
-                            <th style="text-align: right; width: 90px;">Disc</th>
-                            <th style="text-align: right; width: 130px;" class="pe-4">Line Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
+            {{-- MAIN ITEMS TABLE --}}
+            <table class="invoice-table">
+                <thead>
+                    <tr>
+                        <th style="width: 45px; text-align: center;">#</th>
+                        <th style="text-align: left;">Product Description</th>
+                        <th style="text-align: center; width: 120px;">Packing</th>
+                        <th style="text-align: center; width: 90px;">Qty</th>
+                        <th style="text-align: right; width: 115px;">Unit Rate</th>
+                        <th style="text-align: right; width: 95px;">Disc</th>
+                        <th style="text-align: right; width: 135px;">Line Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @php
+                        $groupedItems = $purchase->items->groupBy(function($item) {
+                            return $item->product_id . '-' . $item->packing_type . '-' . $item->unit;
+                        });
+                        $srNo = 1;
+                    @endphp
+                    @foreach($groupedItems as $groupKey => $items)
                         @php
-                            $groupedItems = $purchase->items->groupBy(function($item) {
-                                return $item->product_id . '-' . $item->packing_type . '-' . $item->unit;
-                            });
-                            $srNo = 1;
+                            $first = $items->first();
+                            $totalQty = $items->sum('qty');
+                            $totalLine = $items->sum('line_total');
+                            $totalDisc = $items->sum('item_discount');
                         @endphp
-                        @foreach($groupedItems as $groupKey => $items)
-                            @php
-                                $first = $items->first();
-                                $totalQty = $items->sum('qty');
-                                $totalLine = $items->sum('line_total');
-                                $totalDisc = $items->sum('item_discount');
-                            @endphp
-                            <tr>
-                                <td class="text-center font-weight-bold text-muted">{{ $srNo++ }}</td>
-                                <td>
-                                    <div class="item-title">{{ $first->product->item_name ?? 'N/A' }}</div>
-                                    <div class="item-brand">{{ $first->product->brand_name ?? $first->product->brand->name ?? '' }}</div>
-                                    
-                                    @if($items->count() > 1 || ($items->count() == 1 && $first->color))
-                                        <div class="mt-1 d-flex flex-wrap gap-1">
-                                            @foreach($items as $sub)
-                                                @if($sub->color)
-                                                    <span class="badge bg-white text-dark border px-2 py-1" style="font-size: 9.5px; font-weight: 600;">
-                                                        {{ strtoupper($sub->color) }}: {{ (float)$sub->qty }}
-                                                    </span>
-                                                @endif
-                                            @endforeach
-                                        </div>
-                                    @endif
-                                </td>
-                                <td class="text-center">
-                                    <span class="badge bg-light text-dark border px-2 py-1" style="font-size: 10px; font-weight: 700;">{{ strtoupper($first->packing_type ?? 'Standard') }}</span>
-                                    @if($first->packing_qty > 0)
-                                        <div class="text-muted mt-1" style="font-size: 10px;">{{ (float)$first->packing_qty }} x {{ (float)$first->item_per_piece }}</div>
-                                    @endif
-                                </td>
-                                <td class="text-center">
-                                    <div class="font-weight-bold" style="font-family: monospace; font-size: 0.95rem;">{{ (float)$totalQty }}</div>
-                                    <div class="small text-muted text-uppercase" style="font-size: 9px;">{{ $first->unit }}</div>
-                                </td>
-                                <td class="text-end font-weight-bold" style="font-family: monospace;">Rs. {{ number_format($first->price, 2) }}</td>
-                                <td class="text-end text-danger small font-weight-bold" style="font-family: monospace;">
-                                    {{ $totalDisc > 0 ? '-Rs. ' . number_format($totalDisc, 2) : '0.00' }}
-                                </td>
-                                <td class="text-end pe-4 font-weight-bold" style="font-family: monospace; color: var(--inv-navy); font-size: 0.95rem;">
-                                    Rs. {{ number_format($totalLine, 2) }}
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                    <tfoot>
                         <tr>
-                            <td colspan="3" class="text-end text-uppercase" style="font-size: 0.75rem; color: var(--inv-slate);">
-                                Total Items: <span class="text-dark">{{ $srNo - 1 }}</span>
+                            <td class="text-center font-weight-bold">{{ $srNo++ }}</td>
+                            <td>
+                                <div class="item-title">{{ $first->product->item_name ?? 'N/A' }}</div>
+                                @php $brandText = $first->product->brand_name ?? $first->product->brand->name ?? ''; @endphp
+                                @if(!empty($brandText))
+                                    <div class="item-brand">{{ $brandText }}</div>
+                                @endif
+
+                                @if($items->count() > 1 || ($items->count() == 1 && $first->color))
+                                    <div class="mt-1 d-flex flex-wrap gap-1">
+                                        @foreach($items as $sub)
+                                            @if($sub->color)
+                                                <span class="inv-chip">
+                                                    {{ strtoupper($sub->color) }}: {{ (float)$sub->qty }}
+                                                </span>
+                                            @endif
+                                        @endforeach
+                                    </div>
+                                @endif
                             </td>
-                            <td class="text-center font-weight-bold" style="font-family: monospace; font-size: 0.95rem; color: var(--inv-navy);">
-                                {{ (float)$purchase->items->sum('qty') }}
+                            <td class="text-center">
+                                <span class="inv-chip">{{ strtoupper($first->packing_type ?? 'Standard') }}</span>
+                                @if($first->packing_qty > 0)
+                                    <div class="mt-1" style="font-size: 11px; font-weight: 700;">{{ (float)$first->packing_qty }} x {{ (float)$first->item_per_piece }}</div>
+                                @endif
                             </td>
-                            <td></td>
-                            <td class="text-end text-danger font-weight-bold" style="font-family: monospace;">
-                                @php $sumDisc = $purchase->items->sum('item_discount'); @endphp
-                                {{ $sumDisc > 0 ? '-Rs. ' . number_format($sumDisc, 2) : '0.00' }}
+                            <td class="text-center">
+                                <div class="font-weight-bold" style="font-size: 15px;">{{ (float)$totalQty }}</div>
+                                @if(!empty($first->unit))
+                                    <div class="text-uppercase" style="font-size: 10px; font-weight: 700;">{{ $first->unit }}</div>
+                                @endif
                             </td>
-                            <td class="text-end pe-4 font-weight-bold" style="font-family: monospace; color: var(--inv-navy); font-size: 1rem;">
-                                Rs. {{ number_format($purchase->items->sum('line_total'), 2) }}
+                            <td class="text-end font-weight-bold">Rs. {{ number_format($first->price, 2) }}</td>
+                            <td class="text-end font-weight-bold" style="color: {{ $totalDisc > 0 ? '#b91c1c' : '#000' }};">
+                                {{ $totalDisc > 0 ? '-Rs. ' . number_format($totalDisc, 2) : '0.00' }}
+                            </td>
+                            <td class="text-end font-weight-bold" style="font-size: 15px;">
+                                Rs. {{ number_format($totalLine, 2) }}
                             </td>
                         </tr>
-                    </tfoot>
-                </table>
-            </div>
+                    @endforeach
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="3" class="text-end text-uppercase" style="font-size: 12.5px;">
+                            Total Items: {{ $srNo - 1 }}
+                        </td>
+                        <td class="text-center" style="font-size: 15px;">
+                            {{ (float)$purchase->items->sum('qty') }}
+                        </td>
+                        <td></td>
+                        <td class="text-end" style="color: {{ $purchase->items->sum('item_discount') > 0 ? '#b91c1c' : '#000' }};">
+                            @php $sumDisc = $purchase->items->sum('item_discount'); @endphp
+                            {{ $sumDisc > 0 ? '-Rs. ' . number_format($sumDisc, 2) : '0.00' }}
+                        </td>
+                        <td class="text-end" style="font-size: 15px;">
+                            Rs. {{ number_format($purchase->items->sum('line_total'), 2) }}
+                        </td>
+                    </tr>
+                </tfoot>
+            </table>
 
-            {{-- Summary & Notes Section --}}
-            <div class="inv-summary-section">
-                <div class="row g-4">
-                    {{-- Left: Notes & Settlement History --}}
-                    <div class="col-md-7">
-                        <div class="inv-note-box mb-3">
-                            <h6 class="font-weight-bold text-uppercase small mb-1 text-slate-700">
-                                <i class="fas fa-sticky-note me-1 text-primary"></i> Remarks / Terms
-                            </h6>
-                            <p class="small text-muted m-0" style="font-style: italic;">
-                                {{ $purchase->note ?? 'No additional remarks entered for this invoice.' }}
-                            </p>
-                        </div>
+            {{-- SUMMARY & PAYMENT DETAILS SECTION (Sale Invoice Style) --}}
+            <div class="inv-summary-flex">
+                {{-- LEFT: FINANCIAL TOTALS TABLE --}}
+                <div class="inv-summary-left">
+                    <table class="summary-table">
+                        <tr>
+                            <td style="background: #fafafa; width: 48%;">Subtotal Amount</td>
+                            <td style="text-align: right; width: 52%; font-weight: 800; color: #000;">Rs. {{ number_format($purchase->subtotal, 2) }}</td>
+                        </tr>
+                        @if($purchase->extra_cost > 0)
+                            <tr>
+                                <td style="background: #fafafa;">Extra Charges (+)</td>
+                                <td style="text-align: right; font-weight: 800; color: #000;">+Rs. {{ number_format($purchase->extra_cost, 2) }}</td>
+                            </tr>
+                        @endif
+                        @if($purchase->discount > 0)
+                            <tr>
+                                <td style="background: #fafafa; color: #b91c1c;">Invoice Discount (-)</td>
+                                <td style="text-align: right; font-weight: 800; color: #b91c1c;">-Rs. {{ number_format($purchase->discount, 2) }}</td>
+                            </tr>
+                        @endif
+                        <tr style="background: #fafafa;">
+                            <td style="font-weight: 800;">Net Payable</td>
+                            <td style="text-align: right; font-weight: 800; color: #000;">Rs. {{ number_format($purchase->net_amount, 2) }}</td>
+                        </tr>
+                        <tr style="background: #f0fdf4;">
+                            <td style="color: #166534; font-weight: 800;">Total Paid</td>
+                            <td style="text-align: right; font-weight: 800; color: #166534;">Rs. {{ number_format($purchase->paid_amount, 2) }}</td>
+                        </tr>
+                        @if($purchase->due_amount > 0)
+                            <tr style="background: #fef2f2;">
+                                <td style="font-weight: 800; color: #b91c1c;">Due Balance</td>
+                                <td style="text-align: right; font-weight: 800; color: #b91c1c;">Rs. {{ number_format($purchase->due_amount, 2) }}</td>
+                            </tr>
+                        @else
+                            <tr style="background: #f0fdf4;">
+                                <td style="font-weight: 800; color: #166534;">Due Balance</td>
+                                <td style="text-align: right; font-weight: 800; color: #166534;">Rs. 0.00 (Settled)</td>
+                            </tr>
+                        @endif
+                    </table>
+                </div>
 
-                        {{-- Settlement & Payment History Section --}}
-                        <div class="payment-history-card">
-                            <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
-                                <span class="font-weight-bold text-uppercase" style="font-size: 11px; letter-spacing: 0.5px; color: var(--inv-navy);">
-                                    <i class="fas fa-receipt me-1 text-success"></i> Payment Settlement History
-                                </span>
-                                @if($purchase->due_amount > 0)
-                                    <button type="button" class="btn btn-xs btn-outline-success font-weight-bold no-print" style="font-size: 10.5px; padding: 2px 8px; border-radius: 4px;" data-bs-toggle="modal" data-bs-target="#payInvoiceModal">
-                                        <i class="fas fa-plus-circle me-1"></i> Add Payment
-                                    </button>
-                                @endif
-                            </div>
-
-                            @if(!empty($paymentHistory) && count($paymentHistory) > 0)
-                                <table class="table table-sm table-borderless m-0" style="font-size: 11.5px;">
-                                    <thead>
-                                        <tr class="text-muted" style="border-bottom: 1px dashed #cbd5e1; font-size: 10px; text-transform: uppercase;">
-                                            <th style="padding: 4px 6px;">Voucher #</th>
-                                            <th style="padding: 4px 6px;">Date</th>
-                                            <th style="padding: 4px 6px;">Paid From Account</th>
-                                            <th class="text-end" style="padding: 4px 6px;">Amount</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach($paymentHistory as $pay)
-                                            <tr style="border-bottom: 1px solid #f1f5f9;">
-                                                <td class="font-monospace font-weight-bold text-primary" style="padding: 6px;">{{ $pay['voucher_no'] }}</td>
-                                                <td class="text-muted" style="padding: 6px;">{{ \Carbon\Carbon::parse($pay['date'])->format('d M, Y') }}</td>
-                                                <td class="font-weight-bold text-dark" style="padding: 6px;">{{ $pay['account_name'] }}</td>
-                                                <td class="text-end font-monospace font-weight-bold text-success" style="padding: 6px;">Rs. {{ number_format($pay['amount'], 2) }}</td>
-                                            </tr>
-                                        @endforeach
-                                    </tbody>
-                                    <tfoot>
-                                        <tr style="border-top: 1.5px solid #cbd5e1;">
-                                            <td colspan="3" class="font-weight-bold text-dark text-uppercase" style="font-size: 10px; padding: 6px;">Total Settled</td>
-                                            <td class="text-end font-monospace font-weight-bold text-success" style="font-size: 12px; padding: 6px;">
-                                                Rs. {{ number_format($purchase->paid_amount, 2) }}
-                                            </td>
-                                        </tr>
-                                    </tfoot>
-                                </table>
+                {{-- RIGHT: PAYMENT DETAILS, NOTES & AMOUNT IN WORDS --}}
+                <div class="inv-summary-right">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="payment-remarks-title">Payment Details:</span>
+                        <div class="d-flex align-items-center gap-2">
+                            @if($purchase->due_amount > 0)
+                                <button type="button" class="btn btn-xs btn-outline-dark font-weight-bold no-print" style="font-size: 10.5px; padding: 2px 8px; border-radius: 4px;" data-bs-toggle="modal" data-bs-target="#payInvoiceModal">
+                                    <i class="fas fa-plus-circle me-1"></i> Add Payment
+                                </button>
+                            @endif
+                            @if($purchase->due_amount <= 0)
+                                <span class="badge paid-badge" style="background: #166534; color: #fff;">PAID IN FULL</span>
                             @elseif($purchase->paid_amount > 0)
-                                <div class="inv-paid-badge m-0">
-                                    <span><i class="fas fa-check-circle me-1"></i> Initial Paid Settlement:</span>
-                                    <span class="font-weight-bold" style="font-family: monospace;">Rs. {{ number_format($purchase->paid_amount, 2) }}</span>
-                                </div>
+                                <span class="badge paid-badge" style="background: #d97706; color: #fff;">PARTIAL PAID</span>
                             @else
-                                <div class="p-2 text-center rounded text-muted" style="background: #f8fafc; border: 1px dashed #cbd5e1; font-size: 11px;">
-                                    <i class="fas fa-info-circle me-1 text-warning"></i> No payment recorded yet for this invoice.
-                                    <div class="mt-1">
-                                        <span class="text-danger font-weight-bold">Rs. {{ number_format($purchase->due_amount, 2) }}</span> remains outstanding.
-                                    </div>
-                                </div>
+                                <span class="badge paid-badge" style="background: #b91c1c; color: #fff;">UNPAID</span>
                             @endif
                         </div>
                     </div>
+                    <div class="payment-remarks-line"></div>
 
-                    {{-- Right: Financial Totals --}}
-                    <div class="col-md-5">
-                        <div class="inv-summary-row">
-                            <span>Subtotal Amount</span>
-                            <span style="font-family: monospace;">Rs. {{ number_format($purchase->subtotal, 2) }}</span>
+                    @if(!empty($paymentHistory) && count($paymentHistory) > 0)
+                        <table class="payment-history-table">
+                            <thead>
+                                <tr>
+                                    <th>Voucher #</th>
+                                    <th>Date</th>
+                                    <th>Paid From Account</th>
+                                    <th class="text-end">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($paymentHistory as $pay)
+                                    <tr>
+                                        <td>{{ $pay['voucher_no'] }}</td>
+                                        <td>{{ \Carbon\Carbon::parse($pay['date'])->format('d M, Y') }}</td>
+                                        <td>{{ $pay['account_name'] }}</td>
+                                        <td class="text-end">Rs. {{ number_format($pay['amount'], 2) }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <td colspan="3" class="text-uppercase" style="font-size: 11px;">Total Settled</td>
+                                    <td class="text-end">Rs. {{ number_format($purchase->paid_amount, 2) }}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    @elseif($purchase->paid_amount > 0)
+                        <div class="d-flex justify-content-between align-items-center py-1 px-1 mb-2" style="border-bottom: 1px dashed #000; font-size: 13.5px; font-weight: 700;">
+                            <span style="color: #166534;">&#10004; Initial Paid Settlement:</span>
+                            <span>Rs. {{ number_format($purchase->paid_amount, 2) }}</span>
                         </div>
-                        @if($purchase->extra_cost > 0)
-                            <div class="inv-summary-row">
-                                <span class="text-info">Extra Charges (+)</span>
-                                <span class="text-info" style="font-family: monospace;">+Rs. {{ number_format($purchase->extra_cost, 2) }}</span>
-                            </div>
-                        @endif
-                        @if($purchase->discount > 0)
-                            <div class="inv-summary-row">
-                                <span class="text-danger">Invoice Discount (-)</span>
-                                <span class="text-danger" style="font-family: monospace;">-Rs. {{ number_format($purchase->discount, 2) }}</span>
-                            </div>
-                        @endif
-                        <div class="inv-summary-total">
-                            <span class="text-uppercase" style="font-size: 0.9rem;">Net Payable</span>
-                            <span style="font-family: monospace;">Rs. {{ number_format($purchase->net_amount, 2) }}</span>
+                    @else
+                        <div class="mb-2" style="font-size: 12.5px; font-weight: 600; color: #334155;">
+                            No payment recorded yet for this invoice.
+                            <strong style="color: #b91c1c;">Rs. {{ number_format($purchase->due_amount, 2) }}</strong> remains outstanding.
                         </div>
+                    @endif
 
-                        {{-- Amount in words --}}
-                        <div class="mt-2 py-1 px-2 rounded" style="background: #f8fafc; border: 1px dashed #cbd5e1; font-size: 11px; color: #475569;">
-                            <span class="text-uppercase font-weight-bold text-muted" style="font-size: 9px; display: block;">Amount in Words:</span>
-                            <span class="font-weight-bold text-dark" style="font-style: italic;">{{ $purchase->amountInWords() }}</span>
-                        </div>
+                    <div class="inv-note-inline">
+                        <strong>Remarks / Terms:</strong>
+                        <span>{{ $purchase->note ?? 'No additional remarks entered for this invoice.' }}</span>
+                    </div>
 
-                        <div class="mt-2 pt-2 border-top">
-                            <div class="d-flex justify-content-between text-success font-weight-bold small py-1">
-                                <span>Total Paid</span>
-                                <span style="font-family: monospace;">Rs. {{ number_format($purchase->paid_amount, 2) }}</span>
-                            </div>
-
-                            @if($purchase->due_amount > 0)
-                                <div class="inv-due-box">
-                                    <span class="text-uppercase" style="font-size: 0.8rem;">Due Balance</span>
-                                    <span style="font-family: monospace;">Rs. {{ number_format($purchase->due_amount, 2) }}</span>
-                                </div>
-                            @else
-                                <div class="inv-cleared-box">
-                                    <i class="fas fa-check-double me-1"></i> Balance Cleared - Fully Settled
-                                </div>
-                            @endif
-                        </div>
+                    <div class="amount-in-words">
+                        {{ $purchase->amountInWords() }}
                     </div>
                 </div>
             </div>
@@ -661,12 +811,6 @@
                 <div class="inv-sig-line">Accounts Verified</div>
             </div>
 
-            {{-- Footer Branding --}}
-            <div class="inv-footer-bar">
-                <div>"This is a system generated Purchase Invoice created via Ameen & Sons Corporate ERP."</div>
-                <div class="mt-1 font-weight-bold text-uppercase" style="font-size: 9px; letter-spacing: 1px;">Generated: {{ now()->format('d M Y | h:i A') }}</div>
-            </div>
-
         </div>
     </div>
 </div>
@@ -675,8 +819,8 @@
 @if($purchase->due_amount > 0)
 <div class="modal fade no-print" id="payInvoiceModal" tabindex="-1" aria-labelledby="payInvoiceModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content shadow-lg border-0" style="border-radius: 12px; overflow: hidden;">
-            <div class="modal-header text-white" style="background: linear-gradient(135deg, var(--inv-navy) 0%, var(--inv-navy-light) 100%); border-bottom: 3px solid var(--inv-gold);">
+        <div class="modal-content shadow-lg border-0" style="border-radius: 10px; overflow: hidden;">
+            <div class="modal-header bg-dark text-white" style="border-bottom: 2px solid #000;">
                 <h5 class="modal-title font-weight-bold" id="payInvoiceModalLabel" style="font-size: 15px;">
                     <i class="fas fa-hand-holding-usd me-2 text-warning"></i> Record Payment for Invoice #{{ $purchase->invoice_no }}
                 </h5>

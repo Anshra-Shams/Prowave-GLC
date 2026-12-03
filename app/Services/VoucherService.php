@@ -1679,10 +1679,12 @@ class VoucherService
     }
 
     /**
-     * Get the specific amount allocated to a party from a voucher.
+     * Get each matching row's index and amount allocated to a party from a voucher.
      * Supports both multi-party JSON arrays and legacy single-party scalars.
+     *
+     * @return array<int, array{index: int, amount: float}>
      */
-    public static function getPartyAmount($voucher, $partyId, ?string $expectedType = null): float
+    public static function getPartyRows($voucher, $partyId, ?string $expectedType = null): array
     {
         $vObj = is_array($voucher) ? (object)$voucher : $voucher;
 
@@ -1696,15 +1698,18 @@ class VoucherService
                 if ($expectedType) {
                     $pType = (string)($vObj->type ?? '');
                     if ($pType && $pType !== $expectedType && !($expectedType === 'customer' && in_array($pType, ['customer', 'walkin', 'SALE_RECEIPT']))) {
-                        return 0.0;
+                        return [];
                     }
                 }
-                return (float)($vObj->total_amount ?? $vObj->debit_amount ?? $vObj->credit_amount ?? 0);
+                return [[
+                    'index'  => 0,
+                    'amount' => (float)($vObj->total_amount ?? $vObj->debit_amount ?? $vObj->credit_amount ?? 0),
+                ]];
             }
-            return 0.0;
+            return [];
         }
 
-        $total = 0.0;
+        $rows = [];
         foreach ($partyIds as $idx => $pId) {
             if ((string)$pId === (string)$partyId) {
                 if ($expectedType) {
@@ -1717,11 +1722,23 @@ class VoucherService
                 $amt = isset($partyAmounts[$idx]) && is_numeric($partyAmounts[$idx])
                     ? (float)$partyAmounts[$idx]
                     : (count($partyIds) === 1 ? (float)($vObj->total_amount ?? $vObj->debit_amount ?? $vObj->credit_amount ?? 0) : 0.0);
-                $total += $amt;
+                $rows[] = [
+                    'index'  => (int)$idx,
+                    'amount' => $amt,
+                ];
             }
         }
 
-        return (float)$total;
+        return $rows;
+    }
+
+    /**
+     * Get the specific amount allocated to a party from a voucher.
+     * Supports both multi-party JSON arrays and legacy single-party scalars.
+     */
+    public static function getPartyAmount($voucher, $partyId, ?string $expectedType = null): float
+    {
+        return (float)array_sum(array_column(self::getPartyRows($voucher, $partyId, $expectedType), 'amount'));
     }
 
     /**

@@ -712,20 +712,33 @@
             rows.forEach(function(s, idx) {
                 let itemsHtml = "";
                 let pItemsHtml = "";
-                s.items.forEach((item, iIdx) => {
-                    itemsHtml += `<div class="product-item">
-                        <span class="font-weight-bold text-dark" style="font-size:12.5px;">${item.product_name}</span> 
-                        <code class="text-muted" style="font-size:10.5px;">(${item.product_code})</code><br>
-                        <span class="text-muted small" style="font-size:11px;">Qty: <strong>${item.qty}</strong> x ${fmt(item.price)} = <strong class="text-dark">${fmt(item.amount)}</strong></span>
-                        ${item.discount_amount > 0 ? `<span class="text-danger ms-2 font-weight-bold" style="font-size:11px;">Disc: ${fmt(item.discount_amount)}</span>` : ''}
+                if (s.is_direct_return && (!s.items || s.items.length === 0)) {
+                    let refundBadge = s.refund_type ? `<span class="badge bg-light text-dark border ms-1" style="font-size:10px;">${String(s.refund_type).toUpperCase()}</span>` : '';
+                    let noteHtml = s.remarks ? `<div class="text-muted small mt-1" style="font-size:11px;">Note: ${s.remarks}</div>` : '';
+                    itemsHtml = `<div class="product-item">
+                        <span class="badge bg-danger text-white" style="font-size:10px;">DIRECT SALE RETURN</span>${refundBadge}
+                        ${noteHtml}
                     </div>`;
+                    pItemsHtml = `<div style="padding: 2px 0; font-size: 8pt; line-height: 1.35;">
+                        <strong style="color:#dc2626;">DIRECT SALE RETURN</strong>${s.refund_type ? ` <span style="font-size:7pt; color:#475569;">(${String(s.refund_type).toUpperCase()})</span>` : ''}
+                        ${s.remarks ? `<br><span style="color:#475569; font-size:7.5pt;">Note: ${s.remarks}</span>` : ''}
+                    </div>`;
+                } else {
+                    s.items.forEach((item, iIdx) => {
+                        itemsHtml += `<div class="product-item">
+                            <span class="font-weight-bold text-dark" style="font-size:12.5px;">${item.product_name}</span> 
+                            <code class="text-muted" style="font-size:10.5px;">(${item.product_code})</code><br>
+                            <span class="text-muted small" style="font-size:11px;">Qty: <strong>${item.qty}</strong> x ${fmt(item.price)} = <strong class="text-dark">${fmt(item.amount)}</strong></span>
+                            ${item.discount_amount > 0 ? `<span class="text-danger ms-2 font-weight-bold" style="font-size:11px;">Disc: ${fmt(item.discount_amount)}</span>` : ''}
+                        </div>`;
 
-                    let discBadge = item.discount_amount > 0 ? ` <span style="color:#dc2626; font-size:7.5pt; font-weight:700;">(Disc: ${fmt(item.discount_amount)})</span>` : '';
-                    pItemsHtml += `<div style="padding: 2px 0; font-size: 8pt; line-height: 1.35; ${iIdx > 0 ? 'border-top: 1px dotted #e2e8f0;' : ''}">
-                        <strong style="color:#0f172a;">${item.product_name}</strong> <span style="color:#64748b; font-size:7.5pt;">(${item.product_code})</span><br>
-                        <span style="color:#334155; font-size:7.5pt;">Qty: <strong>${item.qty}</strong> &times; ${fmt(item.price)} = <strong>${fmt(item.amount)}</strong></span>${discBadge}
-                    </div>`;
-                });
+                        let discBadge = item.discount_amount > 0 ? ` <span style="color:#dc2626; font-size:7.5pt; font-weight:700;">(Disc: ${fmt(item.discount_amount)})</span>` : '';
+                        pItemsHtml += `<div style="padding: 2px 0; font-size: 8pt; line-height: 1.35; ${iIdx > 0 ? 'border-top: 1px dotted #e2e8f0;' : ''}">
+                            <strong style="color:#0f172a;">${item.product_name}</strong> <span style="color:#64748b; font-size:7.5pt;">(${item.product_code})</span><br>
+                            <span style="color:#334155; font-size:7.5pt;">Qty: <strong>${item.qty}</strong> &times; ${fmt(item.price)} = <strong>${fmt(item.amount)}</strong></span>${discBadge}
+                        </div>`;
+                    });
+                }
 
                 let returnsHtml = '<span class="text-muted font-monospace">&#8212;</span>';
                 let pReturnsHtml = '<span style="color:#94a3b8;">&mdash;</span>';
@@ -750,11 +763,17 @@
                 }
 
                 let addressHtml = s.address ? `<small class="text-muted d-block" style="font-size: 11px;">${s.address}</small>` : '';
+                let invoiceCellHtml = s.is_direct_return
+                    ? `<span class="invoice-no text-danger">${s.invoice_no}</span><br><span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size:9.5px;">Direct Return</span>`
+                    : `<span class="invoice-no">${s.invoice_no}</span>`;
+                let pInvoiceCellHtml = s.is_direct_return
+                    ? `<span style="color:#dc2626;">${s.invoice_no}</span><br><span style="font-size:7pt; color:#dc2626;">Direct Return</span>`
+                    : `${s.invoice_no}`;
 
-                tableContent += `<tr>
+                tableContent += `<tr${s.is_direct_return ? ' style="background:#fffafa;"' : ''}>
                     <td class="text-center text-muted" style="font-size:11px;">${idx + 1}</td>
                     <td style="white-space:nowrap; font-size:11.5px;">${new Date(s.created_at).toLocaleDateString('en-GB')}</td>
-                    <td><span class="invoice-no">${s.invoice_no}</span></td>
+                    <td>${invoiceCellHtml}</td>
                     <td>
                         <div class="customer-name">${s.customer_name}</div>
                         ${addressHtml}
@@ -771,7 +790,7 @@
                 pSaleContent += `<tr>
                     <td class="text-center" style="font-size:8pt; width:32px;">${idx + 1}</td>
                     <td style="white-space:nowrap; font-size:8pt;">${new Date(s.created_at).toLocaleDateString('en-GB')}</td>
-                    <td style="white-space:nowrap; font-weight:700; font-size:8pt; color:#1e3a5f;">${s.invoice_no}</td>
+                    <td style="white-space:nowrap; font-weight:700; font-size:8pt; color:#1e3a5f;">${pInvoiceCellHtml}</td>
                     <td>
                         <div style="font-weight:700; font-size:8.5pt; color:#0f172a;">${s.customer_name}</div>
                         ${s.address ? `<div style="font-size:7.5pt; color:#64748b;">${s.address}</div>` : ''}
@@ -793,8 +812,9 @@
             });
 
             // Summary Stats
+            let netRevenue = grandNet - grandReturn;
             $('#stat_gross').text('Rs. ' + fmt(grandGross));
-            $('#stat_net').text('Rs. ' + fmt(grandNet));
+            $('#stat_net').text('Rs. ' + fmt(netRevenue));
             $('#stat_return').text('Rs. ' + fmt(grandReturn));
             $('#stat_disc').text('Rs. ' + fmt(grandDisc));
             $('#summaryCards').fadeIn();
