@@ -1429,6 +1429,34 @@ class ReportingController extends Controller
         }
 
         if ($type === 'payment' || $type === 'payment_voucher') {
+            if ($id && is_numeric($id) && $vno && str_starts_with(strtoupper(trim($vno)), 'BP-')) {
+                $cleanEntryNo = trim(explode('(', $vno)[0]);
+                $refundLedger = DB::table('account_ledger_entries')
+                    ->where('id', (int)$id)
+                    ->where('entry_no', $cleanEntryNo)
+                    ->where('voucher_type', 'payment')
+                    ->where('voucher_no', 'like', 'RET-%')
+                    ->first();
+                if ($refundLedger && $refundLedger->voucher_id) {
+                    $ret = \App\Models\SalesReturn::with(['customerRelation', 'branch', 'warehouse', 'sale'])
+                        ->find($refundLedger->voucher_id);
+                    if ($ret) {
+                        $refundEntries = DB::table('account_ledger_entries')
+                            ->leftJoin('accounts', 'accounts.id', '=', 'account_ledger_entries.account_id')
+                            ->where('account_ledger_entries.voucher_type', 'payment')
+                            ->where('account_ledger_entries.voucher_id', $ret->id)
+                            ->where('account_ledger_entries.voucher_no', $refundLedger->voucher_no)
+                            ->select('account_ledger_entries.*', 'accounts.title as account_title')
+                            ->get();
+
+                        return view('admin_panel.sale.return.preview', [
+                            'saleReturn'    => $ret,
+                            'refundEntries' => $refundEntries,
+                        ]);
+                    }
+                }
+            }
+
             $pv = null;
             if ($id && is_numeric($id)) {
                 $pv = PaymentVoucher::find($id);
@@ -1449,16 +1477,42 @@ class ReportingController extends Controller
         }
 
         if ($type === 'return') {
+            $ret = null;
             if ($id && is_numeric($id)) {
-                $ret = DB::table('sales_returns')->where('id', $id)->first();
-                if ($ret && $ret->sale_id) {
-                    $sale = Sale::find($ret->sale_id);
-                    if ($sale) {
-                        request()->merge(['embed' => 1]);
-                        return app(SaleController::class)->invoicesale($sale);
-                    }
+                $ret = \App\Models\SalesReturn::with(['customerRelation', 'branch', 'warehouse', 'sale'])->find($id);
+            }
+            if (!$ret && $vno) {
+                $cleanVno = trim(explode('(', $vno)[0]);
+                $ret = \App\Models\SalesReturn::with(['customerRelation', 'branch', 'warehouse', 'sale'])
+                    ->where('reference', $cleanVno)
+                    ->first();
+            }
+
+            if ($ret && $ret->sale_id) {
+                $sale = Sale::find($ret->sale_id);
+                if ($sale) {
+                    request()->merge(['embed' => 1]);
+                    return app(SaleController::class)->invoicesale($sale);
                 }
             }
+
+            if ($ret) {
+                $refundEntries = DB::table('account_ledger_entries')
+                    ->leftJoin('accounts', 'accounts.id', '=', 'account_ledger_entries.account_id')
+                    ->where('account_ledger_entries.voucher_type', 'payment')
+                    ->where('account_ledger_entries.voucher_id', $ret->id)
+                    ->when(!empty($ret->reference), function ($q) use ($ret) {
+                        $q->where('account_ledger_entries.voucher_no', $ret->reference);
+                    })
+                    ->select('account_ledger_entries.*', 'accounts.title as account_title')
+                    ->get();
+
+                return view('admin_panel.sale.return.preview', [
+                    'saleReturn'    => $ret,
+                    'refundEntries' => $refundEntries,
+                ]);
+            }
+
             if ($vno) {
                 $cleanVno = trim(explode('(', $vno)[0]);
                 $sale = Sale::where('invoice_no', $cleanVno)->orWhere('manual_invoice', $cleanVno)->first();
