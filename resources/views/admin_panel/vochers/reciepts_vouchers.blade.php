@@ -177,6 +177,65 @@
         .rv-header { flex-direction: column; gap: 0.75rem; text-align: center; }
         .to-table thead th, .to-table tbody td { font-size: 0.75rem; padding: 0.4rem; }
     }
+
+    /* Select2 UI Match with .form-select */
+    .rv-page .select2-container {
+        width: 100% !important;
+    }
+    .rv-page .select2-container--default .select2-selection--single {
+        height: 39px;
+        border: 1.5px solid #e2e8f0;
+        border-radius: 8px;
+        background-color: #fff;
+        display: flex;
+        align-items: center;
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .rv-page .select2-container--default.select2-container--open .select2-selection--single,
+    .rv-page .select2-container--default.select2-container--focus .select2-selection--single {
+        border-color: #2563eb;
+        box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+        outline: none;
+    }
+    .rv-page .select2-container--default .select2-selection--single .select2-selection__rendered {
+        color: #1e293b;
+        font-size: 0.875rem;
+        line-height: normal;
+        padding-left: 0.75rem;
+        padding-right: 2rem;
+    }
+    .rv-page .select2-container--default .select2-selection--single .select2-selection__placeholder {
+        color: #64748b;
+    }
+    .rv-page .select2-container--default .select2-selection--single .select2-selection__arrow {
+        height: 37px;
+        right: 6px;
+    }
+    .select2-dropdown {
+        border: 1.5px solid #cbd5e1;
+        border-radius: 8px;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+        overflow: hidden;
+    }
+    .select2-search--dropdown {
+        padding: 0.5rem;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .select2-search--dropdown .select2-search__field {
+        border: 1.5px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 0.45rem 0.65rem;
+        font-size: 0.85rem;
+        outline: none;
+    }
+    .select2-search--dropdown .select2-search__field:focus {
+        border-color: #2563eb;
+    }
+    .select2-results__option {
+        font-size: 0.875rem;
+        padding: 0.5rem 0.75rem;
+    }
 </style>
 
 <div class="rv-page">
@@ -606,6 +665,24 @@ $(document).ready(function () {
     var formatNum = window.formatNum;
     var isSingleMode = {{ ($receiptVoucherMode ?? 'standard') === 'single_table' ? 'true' : 'false' }};
 
+    function initPartySelect2($select, placeholderText) {
+        if (!$.fn.select2) return;
+        if ($select.hasClass('select2-hidden-accessible')) {
+            $select.select2('destroy');
+        }
+        $select.select2({
+            width: '100%',
+            placeholder: placeholderText || '— Select Customer —'
+        });
+    }
+
+    $(document).on('select2:open', function () {
+        setTimeout(function () {
+            var searchField = document.querySelector('.select2-container--open .select2-search__field');
+            if (searchField) searchField.focus();
+        }, 0);
+    });
+
     if (isSingleMode) {
         // ═══════════════════════════════════════════════════════════════════════
         // SINGLE TABLE MODE JAVASCRIPT
@@ -613,6 +690,9 @@ $(document).ready(function () {
 
         function loadCustomersForSelect($select, selectedId) {
             var branchId = $('#branch_id').val() || '';
+            if ($select.hasClass('select2-hidden-accessible')) {
+                $select.select2('destroy');
+            }
             $select.html('<option value="" class="select-loading">Loading customers...</option>');
 
             if (cachedCustomers !== null) {
@@ -639,6 +719,7 @@ $(document).ready(function () {
             if (selectedId) {
                 $select.val(selectedId);
             }
+            initPartySelect2($select, '— Select Customer —');
             $select.trigger('change');
         }
 
@@ -826,18 +907,23 @@ $(document).ready(function () {
         var kind         = $typeSelect.find(':selected').data('kind');
         var branchId     = $('#branch_id').val() || '';
 
+        if ($partySelect.hasClass('select2-hidden-accessible')) {
+            $partySelect.select2('destroy');
+        }
         $partySelect.html('<option value="" class="select-loading">Loading...</option>');
 
         if (!type) {
             $partySelect.html('<option value="">— Select Type First —</option>');
+            initPartySelect2($partySelect, '— Select Type First —');
             $row.find('.partyTel').val('');
             $row.find('.partyBal').val('');
             return;
         }
 
         if (kind === 'party') {
+            var placeholder = '— Select ' + (type === 'vendor' ? 'Vendor' : 'Customer') + ' —';
             $.getJSON('{{ route("receipt.party.list") }}', { type: type, branch_id: branchId }, function (data) {
-                var html = '<option value="">— Select ' + (type === 'vendor' ? 'Vendor' : 'Customer') + ' —</option>';
+                var html = '<option value="">' + placeholder + '</option>';
                 data.forEach(function (item) {
                     html += '<option value="' + item.id + '" '
                         + 'data-bal="' + (item.closing_balance || 0) + '" '
@@ -849,6 +935,7 @@ $(document).ready(function () {
                 if (defaultId) {
                     $partySelect.val(defaultId);
                 }
+                initPartySelect2($partySelect, placeholder);
                 $partySelect.trigger('change');
             }).fail(function () {
                 $partySelect.html('<option value="">Error loading data</option>');
@@ -867,6 +954,7 @@ $(document).ready(function () {
                 if (defaultId) {
                     $partySelect.val(defaultId);
                 }
+                initPartySelect2($partySelect, '— Select Account —');
                 $partySelect.trigger('change');
             }).fail(function () {
                 $partySelect.html('<option value="">Error loading accounts</option>');

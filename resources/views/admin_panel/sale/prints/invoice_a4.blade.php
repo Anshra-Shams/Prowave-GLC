@@ -365,7 +365,7 @@
             align-items: center;
             justify-content: flex-end;
             gap: 14px;
-            margin-bottom: 14px;
+            margin-bottom: 7px;
         }
         .total-label {
             font-size: 13px;
@@ -655,59 +655,141 @@
                 </div>
 
                 {{-- Total & Signature --}}
+                @php
+                    $grossTotal = (float) $computedTotal;
+                    if ($grossTotal == 0 && isset($sale->sub_total1)) {
+                        $grossTotal = (float) $sale->sub_total1;
+                    }
+
+                    $orderLevelDiscount = (float) ($sale->discount_amount ?? 0);
+                    $additionalDiscount = (float) ($sale->additional_discount ?? 0);
+                    $extraCharges = (float) ($sale->extra_charges ?? 0);
+
+                    $effectiveDiscount = ($orderLevelDiscount > 0 && $additionalDiscount > 0 && abs($orderLevelDiscount - $additionalDiscount) < 0.01)
+                        ? $additionalDiscount
+                        : ($orderLevelDiscount + $additionalDiscount);
+                    $calculatedNet = max(0, $grossTotal - $effectiveDiscount + $extraCharges);
+
+                    $netTotal = (float) ($sale->total_net ?? 0);
+                    if ($netTotal <= 0 || ($grossTotal > 0 && abs($netTotal - 999999.99) < 0.01) || ($grossTotal > 0 && $netTotal > $calculatedNet) || ($grossTotal > $netTotal && $effectiveDiscount == 0 && $extraCharges == 0)) {
+                        $netTotal = $calculatedNet;
+                    }
+                    $netTotal = max(0, $netTotal);
+
+                    $displayPrevious = 0.0;
+                    $isCreditCustomer = ($sale->party_type ?? '') === 'credit';
+                    if ($isCreditCustomer && isset($sale->customer)) {
+                        try {
+                            $saleDateStr = \Carbon\Carbon::parse($sale->created_at)->toDateString();
+                            $rcInstance  = app(\App\Http\Controllers\ReportingController::class);
+                            $displayPrevious = (float) $rcInstance->getCustomerOpeningBalance((int)$sale->customer->id, $saleDateStr);
+
+                            $sameDayPriorSales = \App\Models\Sale::with('saleItems')
+                                ->where('customer_id', $sale->customer->id)
+                                ->whereDate('created_at', $saleDateStr)
+                                ->where('id', '<', $sale->id)
+                                ->where(function ($q) {
+                                    $q->whereNull('status')->orWhere('status', '!=', 'cancelled');
+                                })
+                                ->get();
+
+                            foreach ($sameDayPriorSales as $priorSale) {
+                                $pItemsSum = $priorSale->saleItems ? (float) $priorSale->saleItems->sum('amount') : 0.0;
+                                $pAddDisc  = (float) ($priorSale->additional_discount ?? 0);
+                                $pExtra    = (float) ($priorSale->extra_charges ?? 0);
+                                $pNet      = ($pItemsSum > 0) ? max(0, $pItemsSum - $pAddDisc + $pExtra) : (float) ($priorSale->total_net ?? 0);
+                                $displayPrevious += $pNet;
+                            }
+                        } catch (\Exception $e) {
+                            $saleLedger = \App\Models\CustomerLedger::where('customer_id', $sale->customer->id)
+                                ->where('reference_id', (string)$sale->id)
+                                ->where('transaction_type', 'Sale')
+                                ->first();
+
+                            if ($saleLedger) {
+                                $displayPrevious = floatval($saleLedger->previous_balance ?? 0);
+                            } elseif (isset($sale->previous_balance) && $sale->previous_balance !== null) {
+                                $displayPrevious = floatval($sale->previous_balance ?? 0);
+                            } else {
+                                $displayPrevious = floatval($sale->customer->opening_balance ?? 0);
+                            }
+                        }
+                    }
+
+                    $grandTotalA4 = $netTotal + $displayPrevious;
+
+                    $invBranchId = $sale->branch_id ?? null;
+                    $receiptsA4 = \App\Models\ReceiptsVoucher::with('Account')
+                        ->where(function($q) use ($sale, $invBranchId) {
+                            $q->where('sale_id', $sale->id)
+                              ->orWhere(function($q2) use ($sale, $invBranchId) {
+                                  $q2->whereNull('sale_id')
+                                     ->where('reference_no', $sale->invoice_no);
+                                  if ($sale->customer_id) {
+                                      $q2->where('party_id', (string)$sale->customer_id);
+                                  }
+                                  if ($invBranchId) {
+                                      $q2->where('branch_id', $invBranchId);
+                                  }
+                              });
+                        })
+                        ->where(function($q) {
+                            $q->whereNull('status')->orWhere('status', '!=', 'voided');
+                        })
+                        ->get();
+
+                    $paidA4 = (float) $receiptsA4->sum('total_amount');
+                    if ($paidA4 <= 0) {
+                        $paidA4 = (float) $receiptsA4->sum('amount');
+                    }
+                    if ($paidA4 <= 0) {
+                        $paidA4 = (float) (($sale->receipt1 ?? 0) + ($sale->receipt2 ?? 0));
+                    }
+
+                    $balanceA4 = $grandTotalA4 - $paidA4;
+                @endphp
                 <div class="total-col">
                     <div class="total-row">
                         <span class="total-label">TOTAL:</span>
                         <span class="total-amount">
-                            @php
-                                $finalTotal = ($sale->party_type == 'credit') ? ($sale->total_balance ?? $sale->total_net) : $sale->total_net;
-                                if ($finalTotal <= 0 && $computedTotal > 0) {
-                                    $finalTotal = $computedTotal;
-                                }
-                                $receiptsA4 = \App\Models\ReceiptsVoucher::with('Account')
-                                    ->where(function($q) use ($sale) {
-                                        $q->where('sale_id', $sale->id)
-                                          ->orWhere(function($q2) use ($sale) {
-                                              $q2->whereNull('sale_id')
-                                                 ->where('reference_no', $sale->invoice_no);
-                                              if ($sale->customer_id) {
-                                                  $q2->where('party_id', (string)$sale->customer_id);
-                                              }
-                                          });
-                                    })
-                                    ->where(function($q) {
-                                        $q->whereNull('status')->orWhere('status', '!=', 'voided');
-                                    })
-                                    ->get();
-                                $paidA4 = (float)$receiptsA4->sum('total_amount');
-                                if ($paidA4 <= 0) {
-                                    $paidA4 = (float)$receiptsA4->sum('amount');
-                                }
-                                if ($paidA4 <= 0) {
-                                    $paidA4 = (float)(($sale->receipt1 ?? 0) + ($sale->receipt2 ?? 0));
-                                }
-                                $balanceA4 = $finalTotal - $paidA4;
-                            @endphp
-                            {{ number_format($finalTotal, 2) }}
+                            {{ number_format($netTotal, 2) }}
                         </span>
                     </div>
 
+                    @if($displayPrevious != 0)
+                    <div class="total-row">
+                        <span class="total-label" style="font-size: 11.5px; color: #334155;">PREVIOUS:</span>
+                        <span class="total-amount" style="font-size: 12px; color: #334155; border-bottom: 1.5px solid #334155;">
+                            {{ number_format($displayPrevious, 2) }}
+                        </span>
+                    </div>
+                    <div class="total-row">
+                        <span class="total-label" style="font-size: 12px;">GRAND TOTAL:</span>
+                        <span class="total-amount" style="font-size: 13px;">
+                            {{ number_format($grandTotalA4, 2) }}
+                        </span>
+                    </div>
+                    @endif
+
                     @if($paidA4 > 0)
-                    <div class="total-row" style="margin-top: 4px;">
+                    <div class="total-row">
                         <span class="total-label" style="font-size: 11.5px; color: #166534;">PAID:</span>
                         <span class="total-amount" style="font-size: 12px; color: #166534; border-bottom: 1.5px solid #166534;">
                             {{ number_format($paidA4, 2) }}
                         </span>
                     </div>
-                    <div class="total-row" style="margin-top: 4px;">
-                        <span class="total-label" style="font-size: 11.5px; color: {{ $balanceA4 > 0 ? '#b91c1c' : '#000' }};">BALANCE:</span>
-                        <span class="total-amount" style="font-size: 12px; color: {{ $balanceA4 > 0 ? '#b91c1c' : '#000' }}; border-bottom: 2px solid {{ $balanceA4 > 0 ? '#b91c1c' : '#000' }};">
+                    @endif
+
+                    @if($paidA4 > 0 || $displayPrevious != 0)
+                    <div class="total-row">
+                        <span class="total-label" style="font-size: 11.5px; color: {{ $balanceA4 > 0 ? '#b91c1c' : ($balanceA4 < 0 ? '#166534' : '#000') }};">BALANCE:</span>
+                        <span class="total-amount" style="font-size: 12px; color: {{ $balanceA4 > 0 ? '#b91c1c' : ($balanceA4 < 0 ? '#166534' : '#000') }}; border-bottom: 2px solid {{ $balanceA4 > 0 ? '#b91c1c' : ($balanceA4 < 0 ? '#166534' : '#000') }};">
                             {{ number_format($balanceA4, 2) }}
                         </span>
                     </div>
                     @endif
 
-                    <div class="signature-row">
+                    <div class="signature-row" style="margin-top: 12px;">
                         <span class="signature-label">Signature</span>
                         <span class="signature-line"></span>
                     </div>

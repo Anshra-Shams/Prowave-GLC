@@ -898,7 +898,7 @@ class ReportingController extends Controller
             $narrationIds  = \App\Services\VoucherService::safeDecodeArray($rec->narration_id);
             $referenceNos  = \App\Services\VoucherService::safeDecodeArray($rec->reference_no ?? null);
             $vno           = $rec->rvid ?? ('BRV-' . $rec->id);
-            $isMultiRow    = count($partyRows) > 1;
+            $isMultiRow    = count($partyIds) > 1;
 
             foreach ($partyRows as $pRow) {
                 $idx       = $pRow['index'];
