@@ -385,6 +385,121 @@ class ReportingController extends Controller
     }
 
     /**
+     * Calculate exact Customer Previous Balance immediately prior to a specific Sale invoice,
+     * including same-day transactions created before this sale.
+     */
+    public function getCustomerPreviousBalanceForSale(\App\Models\Sale $sale): float
+    {
+        $customerId = (int) ($sale->customer_id ?? 0);
+        if (!$customerId) {
+            return 0.0;
+        }
+
+        $saleDateStr = \Carbon\Carbon::parse($sale->created_at)->toDateString();
+        $saleCreatedAt = \Carbon\Carbon::parse($sale->created_at)->toDateTimeString();
+
+        // 1. Exact opening balance at start of $saleDateStr
+        $balance = $this->getCustomerOpeningBalance($customerId, $saleDateStr);
+
+        // 2. Same-day earlier Sales (Debit)
+        $sameDayPriorSales = \App\Models\Sale::with('saleItems')
+            ->where('customer_id', $customerId)
+            ->whereDate('created_at', $saleDateStr)
+            ->where('id', '<', $sale->id)
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'cancelled');
+            })
+            ->get();
+
+        foreach ($sameDayPriorSales as $priorSale) {
+            $pItemsSum = $priorSale->saleItems ? (float) $priorSale->saleItems->sum('amount') : 0.0;
+            $pAddDisc  = (float) ($priorSale->additional_discount ?? 0);
+            $pExtra    = (float) ($priorSale->extra_charges ?? 0);
+            $pNet      = ($pItemsSum > 0) ? max(0, $pItemsSum - $pAddDisc + $pExtra) : (float) ($priorSale->total_net ?? 0);
+            $balance += $pNet;
+        }
+
+        // 3. Same-day earlier Receipts (Credit) — exclude receipts tied to THIS sale itself
+        $sameDayReceiptsQ = DB::table('receipts_vouchers')
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'voided');
+            })
+            ->whereDate('receipt_date', $saleDateStr)
+            ->where('created_at', '<', $saleCreatedAt)
+            ->where(function ($q) use ($sale) {
+                $q->whereNull('sale_id')->orWhere('sale_id', '!=', $sale->id);
+            });
+        \App\Services\VoucherService::scopePartyQuery($sameDayReceiptsQ, $customerId, 'party_id');
+        foreach ($sameDayReceiptsQ->get() as $rec) {
+            if (!empty($sale->invoice_no) && empty($rec->sale_id) && ($rec->reference_no ?? null) === $sale->invoice_no) {
+                continue;
+            }
+            $balance -= (float) \App\Services\VoucherService::getPartyAmount($rec, $customerId, 'customer');
+        }
+
+        // 4. Same-day earlier Sale Returns (Credit) & Cash Refunds (Debit)
+        $sameDayReturns = (float) DB::table('sales_returns')
+            ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
+            ->where(function ($q) use ($customerId) {
+                $q->where('sales_returns.customer_id', $customerId)
+                  ->orWhere('sales.customer_id', $customerId);
+            })
+            ->whereDate('sales_returns.created_at', $saleDateStr)
+            ->where('sales_returns.created_at', '<', $saleCreatedAt)
+            ->sum('sales_returns.total_net');
+        $balance -= $sameDayReturns;
+
+        $sameDayRefunds = (float) DB::table('account_ledger_entries')
+            ->join('sales_returns', 'sales_returns.id', '=', 'account_ledger_entries.voucher_id')
+            ->leftJoin('sales', 'sales.id', '=', 'sales_returns.sale_id')
+            ->where(function ($q) use ($customerId) {
+                $q->where('sales_returns.customer_id', $customerId)
+                  ->orWhere('sales.customer_id', $customerId);
+            })
+            ->where('account_ledger_entries.voucher_type', 'payment')
+            ->where('account_ledger_entries.voucher_no', 'like', 'RET-%')
+            ->whereDate('account_ledger_entries.transaction_date', $saleDateStr)
+            ->where('account_ledger_entries.created_at', '<', $saleCreatedAt)
+            ->sum('account_ledger_entries.credit');
+        $balance += $sameDayRefunds;
+
+        // 5. Same-day earlier Payment Vouchers (Credit)
+        $sameDayPaymentsQ = DB::table('payment_vouchers')
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'voided');
+            })
+            ->whereDate('receipt_date', $saleDateStr)
+            ->where('created_at', '<', $saleCreatedAt);
+        \App\Services\VoucherService::scopePartyQuery($sameDayPaymentsQ, $customerId, 'party_id');
+        foreach ($sameDayPaymentsQ->get() as $pv) {
+            $balance -= (float) \App\Services\VoucherService::getPartyAmount($pv, $customerId, 'customer');
+        }
+
+        // 6. Same-day earlier Journal Vouchers (Debit / Credit)
+        $sameDayJvDebits = (float) DB::table('journal_vouchers')
+            ->where('debit_party_type', 'customer')
+            ->where('debit_party_id', $customerId)
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'voided');
+            })
+            ->whereDate('voucher_date', $saleDateStr)
+            ->where('created_at', '<', $saleCreatedAt)
+            ->sum('amount');
+
+        $sameDayJvCredits = (float) DB::table('journal_vouchers')
+            ->where('credit_party_type', 'customer')
+            ->where('credit_party_id', $customerId)
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'voided');
+            })
+            ->whereDate('voucher_date', $saleDateStr)
+            ->where('created_at', '<', $saleCreatedAt)
+            ->sum('amount');
+
+        return $balance + $sameDayJvDebits - $sameDayJvCredits;
+    }
+
+    /**
      * Calculate mathematically exact Opening Balance for a Vendor before $startDate.
      * Opening = Initial + Prior Purchases + Prior Receipts + Prior JV Credits - Prior Returns - Prior Payments - Prior JV Debits
      */

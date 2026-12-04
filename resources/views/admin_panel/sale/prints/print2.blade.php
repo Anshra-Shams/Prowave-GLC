@@ -592,26 +592,7 @@
             if ($sale->customer) {
                 // 1. Get the customer's true previous balance prior to this specific sale invoice (matching Customer Ledger & Sales List)
                 try {
-                    $saleDateStr = \Carbon\Carbon::parse($sale->created_at)->toDateString();
-                    $rcInstance  = app(\App\Http\Controllers\ReportingController::class);
-                    $prevBalance = (float) $rcInstance->getCustomerOpeningBalance((int)$sale->customer->id, $saleDateStr);
-
-                    $sameDayPriorSales = \App\Models\Sale::with('saleItems')
-                        ->where('customer_id', $sale->customer->id)
-                        ->whereDate('created_at', $saleDateStr)
-                        ->where('id', '<', $sale->id)
-                        ->where(function ($q) {
-                            $q->whereNull('status')->orWhere('status', '!=', 'cancelled');
-                        })
-                        ->get();
-
-                    foreach ($sameDayPriorSales as $priorSale) {
-                        $pItemsSum = $priorSale->saleItems ? (float) $priorSale->saleItems->sum('amount') : 0.0;
-                        $pAddDisc  = (float) ($priorSale->additional_discount ?? 0);
-                        $pExtra    = (float) ($priorSale->extra_charges ?? 0);
-                        $pNet      = ($pItemsSum > 0) ? max(0, $pItemsSum - $pAddDisc + $pExtra) : (float) ($priorSale->total_net ?? 0);
-                        $prevBalance += $pNet;
-                    }
+                    $prevBalance = (float) app(\App\Http\Controllers\ReportingController::class)->getCustomerPreviousBalanceForSale($sale);
                 } catch (\Exception $e) {
                     $saleLedger = \App\Models\CustomerLedger::where('customer_id', $sale->customer->id)
                         ->where('reference_id', (string)$sale->id)
