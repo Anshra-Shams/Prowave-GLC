@@ -875,17 +875,17 @@
                                         <td class="col-product">
                                             <select name="product_id[]" class="form-select product-select select2" required style="width: 100%;">
                                                 <option value="">Select Product...</option>
-                                                @foreach($Products as $p)
-                                                    <option value="{{ $p->id }}" 
-                                                        data-price="{{ $p->last_purchase_price }}" 
-                                                        data-unit="{{ $p->unit->name ?? 'unit' }}" 
-                                                        data-code="{{ $p->item_code }}"
-                                                        data-piece-per-pack="{{ (float)($p->piece_per_pack ?? 1) }}"
-                                                        data-pack-type="{{ $p->pack_type ?? 'Standard' }}"
-                                                        {{ $p->id == $item->product_id ? 'selected' : '' }}>
-                                                        {{ $p->item_name }} {{ $p->item_code ? '('.$p->item_code.')' : '' }}
+                                                @if($item->product)
+                                                    <option value="{{ $item->product->id }}"
+                                                        data-price="{{ $item->product->last_purchase_price ?? $item->price }}"
+                                                        data-unit="{{ $item->product->unit->name ?? ($item->unit ?? 'Piece') }}"
+                                                        data-code="{{ $item->product->item_code ?? '' }}"
+                                                        data-piece-per-pack="{{ (float)($item->product->piece_per_pack ?? 1) }}"
+                                                        data-pack-type="{{ $item->product->pack_type ?? 'Standard' }}"
+                                                        selected>
+                                                        {{ $item->product->item_name }} {{ $item->product->item_code ? '('.$item->product->item_code.')' : '' }}
                                                     </option>
-                                                @endforeach
+                                                @endif
                                             </select>
                                             <input type="hidden" name="unit[]" class="unit-input" value="{{ $unitName }}">
                                             <input type="hidden" name="color[]" class="color-input" value="{{ $item->color ?? '' }}">
@@ -1261,14 +1261,26 @@ $(document).ready(function() {
                 placeholder: "Select Product / Model...",
                 width: '100%',
                 allowClear: true,
-                matcher: function(params, data) {
-                    if ($.trim(params.term) === '') return data;
-                    if (typeof data.text === 'undefined') return null;
-                    var term = params.term.toLowerCase();
-                    var text = data.text.toLowerCase();
-                    var code = $(data.element).data('code') ? $(data.element).data('code').toString().toLowerCase() : '';
-                    if (text.indexOf(term) > -1 || code.indexOf(term) > -1) return data;
-                    return null;
+                ajax: {
+                    url: "{{ route('purchase.search_products') }}",
+                    dataType: 'json',
+                    delay: 250,
+                    data: function(params) {
+                        return {
+                            q: params.term || '',
+                            page: params.page || 1
+                        };
+                    },
+                    processResults: function(data, params) {
+                        params.page = params.page || 1;
+                        return {
+                            results: data.results || [],
+                            pagination: {
+                                more: data.pagination ? !!data.pagination.more : false
+                            }
+                        };
+                    },
+                    cache: true
                 }
             });
         });
@@ -1338,8 +1350,26 @@ $(document).ready(function() {
         }
     });
 
-    $(document).on('select2:select', '.product-select', function() {
-        var $row = $(this).closest('tr.item-row');
+    $(document).on('select2:select', '.product-select', function(e) {
+        var $select = $(this);
+        var data = e.params && e.params.data ? e.params.data : null;
+        if (data && data.id) {
+            var $opt = $select.find('option[value="' + data.id + '"]');
+            if ($opt.length && data.price !== undefined) {
+                $opt.data('price', data.price || 0);
+                $opt.data('unit', data.unit || 'Piece');
+                $opt.data('code', data.code || '');
+                $opt.data('piece-per-pack', data.piece_per_pack || 1);
+                $opt.data('pack-type', data.pack_type || 'Standard');
+                $opt.attr('data-price', data.price || 0)
+                    .attr('data-unit', data.unit || 'Piece')
+                    .attr('data-code', data.code || '')
+                    .attr('data-piece-per-pack', data.piece_per_pack || 1)
+                    .attr('data-pack-type', data.pack_type || 'Standard');
+                $select.trigger('change');
+            }
+        }
+        var $row = $select.closest('tr.item-row');
         setTimeout(function() {
             $row.find('.qty-input').focus().select();
         }, 80);
@@ -1570,7 +1600,7 @@ $(document).ready(function() {
         newRow.find('.select2-container').remove();
         var $newSelect = newRow.find('.product-select');
         $newSelect.removeClass('select2-hidden-accessible').removeAttr('data-select2-id').removeAttr('tabindex').removeAttr('aria-hidden');
-        $newSelect.find('option').removeAttr('data-select2-id');
+        $newSelect.empty().append('<option value="">Select Product...</option>');
         $newSelect.val('');
 
         $('#itemsList').append(newRow);
@@ -1635,14 +1665,6 @@ $(document).ready(function() {
                 }
             }
         }
-    });
-
-    // Auto focus Qty when Product selected
-    $(document).on('select2:select', '.product-select', function() {
-        var $row = $(this).closest('tr.item-row');
-        setTimeout(function() {
-            $row.find('.qty-input').focus().select();
-        }, 80);
     });
 
     // Discount Toggle (Rs / %)

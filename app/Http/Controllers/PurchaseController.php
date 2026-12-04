@@ -1169,10 +1169,72 @@ class PurchaseController extends Controller
     // }
 
 
+    /**
+     * Lightweight paginated product search for Purchase Select2 dropdowns.
+     */
+    public function searchProducts(Request $request)
+    {
+        $q = trim((string) $request->get('q', ''));
+        $page = max(1, (int) $request->get('page', 1));
+        $perPage = 25;
+
+        $query = \App\Models\Product::with('unit:id,name')
+            ->select('id', 'item_name', 'item_code', 'unit_id', 'piece_per_pack', 'pack_type', 'wholesale_price');
+
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $query->where(function ($sub) use ($like) {
+                $sub->where('item_name', 'like', $like)
+                    ->orWhere('item_code', 'like', $like)
+                    ->orWhere('barcode_path', 'like', $like)
+                    ->orWhere('model', 'like', $like);
+            });
+        }
+
+        $total = $query->count();
+        $products = $query->orderBy('item_name')
+            ->skip(($page - 1) * $perPage)
+            ->take($perPage)
+            ->get();
+
+        $productIds = $products->pluck('id')->all();
+        $latestPrices = [];
+        if (!empty($productIds)) {
+            $latestPrices = \App\Models\PurchaseItem::whereIn('id', function ($sub) use ($productIds) {
+                $sub->selectRaw('MAX(id)')
+                    ->from('purchase_items')
+                    ->whereIn('product_id', $productIds)
+                    ->groupBy('product_id');
+            })->pluck('price', 'product_id');
+        }
+
+        $results = $products->map(function ($p) use ($latestPrices) {
+            $price = isset($latestPrices[$p->id])
+                ? (float) $latestPrices[$p->id]
+                : (float) ($p->wholesale_price ?? 0);
+
+            return [
+                'id'             => $p->id,
+                'text'           => $p->item_name . ($p->item_code ? ' (' . $p->item_code . ')' : ''),
+                'price'          => $price,
+                'unit'           => $p->unit->name ?? 'Piece',
+                'code'           => $p->item_code ?? '',
+                'piece_per_pack' => (float) ($p->piece_per_pack ?? 1),
+                'pack_type'      => $p->pack_type ?? 'Standard',
+            ];
+        })->values();
+
+        return response()->json([
+            'results'    => $results,
+            'pagination' => [
+                'more' => ($page * $perPage) < $total,
+            ],
+        ]);
+    }
+
     public function edit($id)
     {
-        @ini_set('memory_limit', '512M');
-        $purchase = Purchase::with(['items.product', 'branch'])->findOrFail($id);
+        $purchase = Purchase::with(['items.product.unit', 'branch'])->findOrFail($id);
         $Vendor = Vendor::where('branch_id', $purchase->branch_id)->get();
         
         // ✅ Check if user is super admin
@@ -1222,22 +1284,24 @@ class PurchaseController extends Controller
             ];
         }
 
-        // ✅ OPTIMIZED: Fetch products with only needed columns for view
-        $Products = \App\Models\Product::with('unit:id,name')
-            ->select('id', 'item_name', 'item_code', 'unit_id', 'piece_per_pack', 'pack_type', 'wholesale_price')
-            ->get();
+        // ✅ OPTIMIZED: Fetch last purchase prices only for items in this purchase
+        $purchaseProductIds = $purchase->items->pluck('product_id')->filter()->unique()->toArray();
+        $latestPurchasePrices = [];
+        if (!empty($purchaseProductIds)) {
+            $latestPurchasePrices = \App\Models\PurchaseItem::whereIn('id', function ($sub) use ($purchaseProductIds) {
+                $sub->selectRaw('MAX(id)')
+                    ->from('purchase_items')
+                    ->whereIn('product_id', $purchaseProductIds)
+                    ->groupBy('product_id');
+            })->pluck('price', 'product_id');
+        }
 
-        // ✅ OPTIMIZED: Single query for last purchase prices (replaces N+1 loop)
-        $latestPurchasePrices = \App\Models\PurchaseItem::whereIn('id', function ($sub) {
-            $sub->selectRaw('MAX(id)')
-                ->from('purchase_items')
-                ->groupBy('product_id');
-        })->pluck('price', 'product_id');
-
-        foreach ($Products as $product) {
-            $product->last_purchase_price = isset($latestPurchasePrices[$product->id])
-                ? (float)$latestPurchasePrices[$product->id]
-                : (float)($product->wholesale_price ?? 0);
+        foreach ($purchase->items as $item) {
+            if ($item->product) {
+                $item->product->last_purchase_price = isset($latestPurchasePrices[$item->product_id])
+                    ? (float) $latestPurchasePrices[$item->product_id]
+                    : (float) ($item->product->wholesale_price ?? 0);
+            }
         }
 
         // ✅ OPTIMIZED: Fetch only latest ledger closing_balance using single subquery (prevents loading entire ledger table)
@@ -1263,7 +1327,6 @@ class PurchaseController extends Controller
         $allWarehouses = Warehouse::all();
 
         // ✅ OPTIMIZED: Fetch warehouse stocks only for items in this purchase and this branch (prevents memory exhaustion)
-        $purchaseProductIds = $purchase->items->pluck('product_id')->filter()->unique()->toArray();
         $warehouseStocks = \App\Models\WarehouseStock::where('branch_id', $purchase->branch_id)
             ->whereIn('product_id', $purchaseProductIds)
             ->select('product_id', 'warehouse_id', 'quantity')
@@ -1274,7 +1337,7 @@ class PurchaseController extends Controller
         $brands = \App\Models\Brand::all();
 
         $users = \App\Models\User::orderBy('name')->get();
-        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Warehouse', 'Branch', 'vendorRemaining', 'isSuperAdmin', 'bankAccounts', 'prefilledPayments', 'Products', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users'));
+        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Warehouse', 'Branch', 'vendorRemaining', 'isSuperAdmin', 'bankAccounts', 'prefilledPayments', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users'));
     }
 
 

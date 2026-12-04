@@ -396,6 +396,7 @@ Route::get('/check-product-name', [ProductController::class, 'checkProductName']
     Route::post('/store/LocalPurchase', [PurchaseController::class, 'storeLocalPurchase'])->middleware('permission:purchase.create')->name('purchase.storeLocal');
 
     route::post('/Purchase/stote', [PurchaseController::class, 'store'])->middleware('permission:purchase.create|purchase.edit')->name('store.Purchase');
+    Route::get('/purchase/search-products', [PurchaseController::class, 'searchProducts'])->middleware('permission:purchase.create|purchase.edit')->name('purchase.search_products');
     Route::get('/purchase/{id}/edit', [PurchaseController::class, 'edit'])->middleware('permission:purchase.edit')->name('purchase.edit');
     Route::put('/purchase/{id}', [PurchaseController::class, 'update'])->middleware('permission:purchase.edit')->name('purchase.update');
     Route::delete('/purchase/{id}', [PurchaseController::class, 'destroy'])->middleware('permission:purchase.delete')->name('purchase.destroy');
