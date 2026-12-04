@@ -590,26 +590,41 @@
             }
 
             if ($sale->customer) {
-                // 1. Get the customer's previous balance prior to this specific sale invoice
-                $saleLedger = \App\Models\CustomerLedger::where('customer_id', $sale->customer->id)
-                    ->where('reference_id', (string)$sale->id)
-                    ->where('transaction_type', 'Sale')
-                    ->first();
+                // 1. Get the customer's true previous balance prior to this specific sale invoice (matching Customer Ledger & Sales List)
+                try {
+                    $saleDateStr = \Carbon\Carbon::parse($sale->created_at)->toDateString();
+                    $rcInstance  = app(\App\Http\Controllers\ReportingController::class);
+                    $prevBalance = (float) $rcInstance->getCustomerOpeningBalance((int)$sale->customer->id, $saleDateStr);
 
-                if ($saleLedger) {
-                    $prevBalance = (float) ($saleLedger->previous_balance ?? 0);
-                } elseif (isset($sale->previous_balance) && $sale->previous_balance !== null) {
-                    $prevBalance = (float) ($sale->previous_balance ?? 0);
-                } else {
-                    $prevBalance = (float) (optional($sale->customer)->opening_balance ?? 0);
-                }
+                    $sameDayPriorSales = \App\Models\Sale::with('saleItems')
+                        ->where('customer_id', $sale->customer->id)
+                        ->whereDate('created_at', $saleDateStr)
+                        ->where('id', '<', $sale->id)
+                        ->where(function ($q) {
+                            $q->whereNull('status')->orWhere('status', '!=', 'cancelled');
+                        })
+                        ->get();
 
-                // Safety check: if customer has 0 opening balance and no prior transactions before this invoice, previous balance must be 0
-                $hasPriorTransactions = \App\Models\CustomerLedger::where('customer_id', $sale->customer->id)
-                    ->where('id', '<', optional($saleLedger)->id ?? PHP_INT_MAX)
-                    ->exists();
-                if (!$hasPriorTransactions && floatval(optional($sale->customer)->opening_balance ?? 0) == 0) {
-                    $prevBalance = 0.0;
+                    foreach ($sameDayPriorSales as $priorSale) {
+                        $pItemsSum = $priorSale->saleItems ? (float) $priorSale->saleItems->sum('amount') : 0.0;
+                        $pAddDisc  = (float) ($priorSale->additional_discount ?? 0);
+                        $pExtra    = (float) ($priorSale->extra_charges ?? 0);
+                        $pNet      = ($pItemsSum > 0) ? max(0, $pItemsSum - $pAddDisc + $pExtra) : (float) ($priorSale->total_net ?? 0);
+                        $prevBalance += $pNet;
+                    }
+                } catch (\Exception $e) {
+                    $saleLedger = \App\Models\CustomerLedger::where('customer_id', $sale->customer->id)
+                        ->where('reference_id', (string)$sale->id)
+                        ->where('transaction_type', 'Sale')
+                        ->first();
+
+                    if ($saleLedger) {
+                        $prevBalance = (float) ($saleLedger->previous_balance ?? 0);
+                    } elseif (isset($sale->previous_balance) && $sale->previous_balance !== null) {
+                        $prevBalance = (float) ($sale->previous_balance ?? 0);
+                    } else {
+                        $prevBalance = (float) (optional($sale->customer)->opening_balance ?? 0);
+                    }
                 }
 
                 // 2. Per-invoice closing balance (not overall ledger balance)
