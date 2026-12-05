@@ -201,6 +201,29 @@
                                 </div>
                             </div>
 
+                            {{-- TOGGLE 3: TODAY / ALL SALES BUTTONS --}}
+                            <div class="p-3 rounded-3 border bg-light-subtle d-flex align-items-center justify-content-between flex-wrap gap-3 hover-shadow transition-all">
+                                <div class="d-flex align-items-start gap-3">
+                                    <div class="bg-info-subtle text-info p-3 rounded-3 fs-4">
+                                        <i class="fas fa-calendar-day"></i>
+                                    </div>
+                                    <div>
+                                        <h6 class="fw-bold mb-1 text-dark">3. Today / All Sales Filter Buttons</h6>
+                                        <p class="text-muted small mb-0">
+                                            Sales records header par <strong>Today</strong> aur <strong>All Sales</strong> buttons show ya hide karein (Off karne par by default sari sales show hongi).
+                                        </p>
+                                    </div>
+                                </div>
+                                <div class="form-check form-switch form-switch-md">
+                                    <input class="form-check-input style-switch" type="checkbox" name="show_today_all_buttons" id="show_today_all_buttons" {{ ($settings->show_today_all_buttons ?? true) ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold" for="show_today_all_buttons">
+                                        <span class="badge {{ ($settings->show_today_all_buttons ?? true) ? 'bg-info text-dark' : 'bg-secondary' }}" id="badge_today_all">
+                                            {{ ($settings->show_today_all_buttons ?? true) ? 'Show Buttons' : 'Hidden' }}
+                                        </span>
+                                    </label>
+                                </div>
+                            </div>
+
                         </div>
                     </div>
                 </div>
@@ -619,6 +642,15 @@
             delivQtySwitch.addEventListener('change', function() {
                 badgeDelivQty.className = this.checked ? 'badge bg-primary' : 'badge bg-secondary';
                 badgeDelivQty.textContent = this.checked ? 'Show Delivery' : 'Hidden';
+            });
+        }
+
+        const todayAllSwitch = document.getElementById('show_today_all_buttons');
+        const badgeTodayAll = document.getElementById('badge_today_all');
+        if (todayAllSwitch && badgeTodayAll) {
+            todayAllSwitch.addEventListener('change', function() {
+                badgeTodayAll.className = this.checked ? 'badge bg-info text-dark' : 'badge bg-secondary';
+                badgeTodayAll.textContent = this.checked ? 'Show Buttons' : 'Hidden';
             });
         }
 

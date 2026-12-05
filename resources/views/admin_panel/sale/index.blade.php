@@ -212,21 +212,44 @@
 
 <div class="container-fluid">
     <div class="card shadow-sm border-0 mt-3">
-        <div class="card-header bg-light text-dark d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
-            <h5 class="mb-0">Sales Records</h5>
-            <div class="d-flex align-items-center flex-wrap" style="gap: 10px;">
-                <input type="text" id="invoiceSearch" class="form-control form-control-sm" placeholder="🔍 Search Invoice No..." style="width: 250px; border-radius: 8px;">
-                <a href="{{ route('sale.add') }}" class="btn btn-primary btn-sm me-1">Add Sale</a>
-                <a href="{{ url('bookings') }}" class="btn btn-primary btn-sm me-1">All Sale Orders</a>
-                <a href="{{ route('sale.returns.index') }}" class="btn btn-secondary btn-sm">Sale Returns</a>
-            </div>
-        </div>
-
         @php
             $settings = $settings ?? \App\Models\SaleSetting::getSettings();
             $showRecvAcc = (bool)($settings->show_received_account ?? false);
             $showDelivQty = (bool)($settings->show_delivery_remaining_qty ?? true);
+            $showTodayAllButtons = (bool)($settings->show_today_all_buttons ?? true);
         @endphp
+
+        <div class="card-header bg-light text-dark d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
+            <h5 class="mb-0">Sales Records</h5>
+            <div class="d-flex align-items-center flex-wrap" style="gap: 8px;">
+                @if($showTodayAllButtons)
+                <div class="btn-group btn-group-sm" role="group" aria-label="Sale date filter">
+                    <a href="{{ route('sale.index', array_filter(['branch_id' => request('branch_id')])) }}"
+                       class="btn {{ ($filter ?? 'today') === 'today' ? 'btn-primary' : 'btn-outline-secondary' }}">Today</a>
+                    <a href="{{ route('sale.index', array_filter(['filter' => 'all', 'branch_id' => request('branch_id')])) }}"
+                       class="btn {{ ($filter ?? 'today') === 'all' ? 'btn-primary' : 'btn-outline-secondary' }}">All Sales</a>
+                </div>
+                @endif
+                <form method="GET" action="{{ route('sale.index') }}" class="d-inline-flex align-items-center m-0" style="gap: 5px;">
+                    @if(request()->filled('branch_id'))
+                        <input type="hidden" name="branch_id" value="{{ request('branch_id') }}">
+                    @endif
+                    <input type="date" name="from_date" value="{{ $fromDate ?? '' }}"
+                           class="form-control form-control-sm {{ !empty($fromDate) ? 'border-primary' : '' }}"
+                           style="width: 128px; border-radius: 8px;" title="From Date">
+                    <span class="text-muted small">to</span>
+                    <input type="date" name="to_date" value="{{ $toDate ?? '' }}"
+                           class="form-control form-control-sm {{ !empty($toDate) ? 'border-primary' : '' }}"
+                           style="width: 128px; border-radius: 8px;" title="To Date">
+                    <button type="submit" class="btn btn-outline-primary btn-sm">Filter</button>
+                    <a href="{{ route('sale.index', array_filter(['branch_id' => request('branch_id')])) }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+                </form>
+                <input type="text" id="invoiceSearch" class="form-control form-control-sm" placeholder="🔍 Search Invoice No..." style="width: 250px; border-radius: 8px;">
+                <a href="{{ route('sale.add') }}" class="btn btn-primary btn-sm">Add Sale</a>
+                <a href="{{ url('bookings') }}" class="btn btn-primary btn-sm">All Sale Orders</a>
+                <a href="{{ route('sale.returns.index') }}" class="btn btn-secondary btn-sm">Sale Returns</a>
+            </div>
+        </div>
 
         <div class="card-body">
             <div class="table-responsive">

@@ -2250,6 +2250,29 @@ public function search(Request $request)
             }
         }
 
+        $settings = \App\Models\SaleSetting::getSettings();
+        $showTodayAllButtons = (bool) ($settings->show_today_all_buttons ?? true);
+
+        $defaultFilter = $showTodayAllButtons ? 'today' : 'all';
+        $filter = request('filter', $defaultFilter);
+        $fromDate = request('from_date');
+        $toDate = request('to_date');
+
+        if (!empty($fromDate) || !empty($toDate)) {
+            $filter = 'range';
+            if (!empty($fromDate)) {
+                $query->whereDate('created_at', '>=', $fromDate);
+            }
+            if (!empty($toDate)) {
+                $query->whereDate('created_at', '<=', $toDate);
+            }
+        } elseif ($showTodayAllButtons && $filter !== 'all') {
+            $filter = 'today';
+            $query->whereDate('created_at', now()->toDateString());
+        } else {
+            $filter = 'all';
+        }
+
         $sales = $query->get();
      
         // return response()->json($sales);
@@ -2289,7 +2312,8 @@ public function finddc($invoice)
             'customer.branch', 
             'saleItems.product',
             'booking'
-        ])->orderBy('id', 'desc');
+        ])->orderByRaw("COALESCE(DATE(created_at), '1970-01-01') DESC")
+          ->orderBy('id', 'desc');
 
         if (Auth::check()) {
             if (!Auth::user()->hasRole('super admin')) {
@@ -2298,6 +2322,29 @@ public function finddc($invoice)
             } elseif (request()->filled('branch_id') && request('branch_id') !== 'all') {
                 $query->where('branch_id', (int) request('branch_id'));
             }
+        }
+
+        $settings = \App\Models\SaleSetting::getSettings();
+        $showTodayAllButtons = (bool) ($settings->show_today_all_buttons ?? true);
+
+        $defaultFilter = $showTodayAllButtons ? 'today' : 'all';
+        $filter = request('filter', $defaultFilter);
+        $fromDate = request('from_date');
+        $toDate = request('to_date');
+
+        if (!empty($fromDate) || !empty($toDate)) {
+            $filter = 'range';
+            if (!empty($fromDate)) {
+                $query->whereDate('created_at', '>=', $fromDate);
+            }
+            if (!empty($toDate)) {
+                $query->whereDate('created_at', '<=', $toDate);
+            }
+        } elseif ($showTodayAllButtons && $filter !== 'all') {
+            $filter = 'today';
+            $query->whereDate('created_at', now()->toDateString());
+        } else {
+            $filter = 'all';
         }
 
         $sales = $query->get();
@@ -2495,8 +2542,7 @@ public function finddc($invoice)
             }
         }
         
-        $settings = \App\Models\SaleSetting::getSettings();
-        return view('admin_panel.sale.index', compact('sales', 'settings'));
+        return view('admin_panel.sale.index', compact('sales', 'settings', 'filter', 'fromDate', 'toDate'));
     }            
 
     public function addsale()
