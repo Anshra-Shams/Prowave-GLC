@@ -97,12 +97,23 @@ class Complaint extends Model
      */
     public static function generateComplaintNo(int $branchId): string
     {
-        $branch   = Branch::find($branchId);
-        $code     = $branch ? strtoupper(substr($branch->name, 0, 3)) : 'GEN';
-        $year     = date('Y');
-        $last     = static::where('branch_id', $branchId)
-                          ->whereYear('created_at', $year)
-                          ->count() + 1;
-        return 'CMP-' . $year . '-' . $code . '-' . str_pad($last, 5, '0', STR_PAD_LEFT);
+        $branch = Branch::find($branchId);
+        $code   = $branch ? strtoupper(substr($branch->name, 0, 3)) : 'GEN';
+        $year   = date('Y');
+        $prefix = 'CMP-' . $year . '-' . $code . '-';
+
+        $lastComplaint = static::withTrashed()
+            ->where('complaint_no', 'like', $prefix . '%')
+            ->orderByRaw('LENGTH(complaint_no) DESC')
+            ->orderByDesc('complaint_no')
+            ->first();
+
+        $nextNumber = 1;
+        if ($lastComplaint) {
+            $lastSeq    = (int) str_replace($prefix, '', $lastComplaint->complaint_no);
+            $nextNumber = $lastSeq + 1;
+        }
+
+        return $prefix . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
     }
 }
