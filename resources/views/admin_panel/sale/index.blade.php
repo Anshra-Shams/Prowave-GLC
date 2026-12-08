@@ -208,6 +208,36 @@
             font-size: 0.7rem;
         }
     }
+
+    @media print {
+        @page {
+            size: A4 portrait;
+            margin: 6mm;
+        }
+        .no-print, .card-header .btn, .card-header form, .card-header input, .card-header .btn-group,
+        .main-footer, .footer, .rt_nav_header, .nav-bottom, .navbar, .header, .sidebar, .sidebar-menu, .header-area,
+        .view-movement-btn, th:last-child, td:last-child {
+            display: none !important;
+        }
+        body, .container-fluid, .card, .card-body {
+            background: #fff !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            border: none !important;
+            overflow: visible !important;
+        }
+        .table {
+            font-size: 10px !important;
+            border-collapse: collapse !important;
+        }
+        .table th, .table td {
+            border: 1px solid #000 !important;
+            padding: 4px 6px !important;
+            white-space: normal !important;
+            color: #000 !important;
+        }
+    }
 </style>
 
 <div class="container-fluid">
@@ -245,6 +275,9 @@
                     <a href="{{ route('sale.index', array_filter(['branch_id' => request('branch_id')])) }}" class="btn btn-outline-secondary btn-sm">Reset</a>
                 </form>
                 <input type="text" id="invoiceSearch" class="form-control form-control-sm" placeholder="🔍 Search Invoice No..." style="width: 250px; border-radius: 8px;">
+                <button type="button" id="btnPrintSalesList" class="btn btn-dark btn-sm" title="Print Sales Records">
+                    <i class="fas fa-print me-1"></i> Print
+                </button>
                 <a href="{{ route('sale.add') }}" class="btn btn-primary btn-sm">Add Sale</a>
                 <a href="{{ url('bookings') }}" class="btn btn-primary btn-sm">All Sale Orders</a>
                 <a href="{{ route('sale.returns.index') }}" class="btn btn-secondary btn-sm">Sale Returns</a>
@@ -253,7 +286,7 @@
 
         <div class="card-body">
             <div class="table-responsive">
-                <table class="table table-bordered table-striped">
+                <table class="table table-bordered table-striped" id="salesTable">
                 <thead>
                     <tr>
                         <th>#ID</th>
@@ -288,8 +321,52 @@
     $rem = $sale->total_remaining_qty ?? 0;
     $del = $sale->total_delivered_qty ?? 0;
     $ord = $sale->total_ordered_qty ?? 0;
+    $rowDiscount = ($sale->saleItems && $sale->saleItems->count() > 0)
+        ? (float)$sale->saleItems->sum('discount_amount')
+        : (float)($sale->discount_amount ?? 0);
+    $rowBranch = (Auth::check() && Auth::user()->hasRole('super admin'))
+        ? ($sale->branch->name ?? optional($sale->customer->branch)->name ?? 'N/A')
+        : '';
+    $rowBookingRef = $isBooking
+        ? ($sale->booking->invoice_no ?? ('BINV-' . str_pad($sale->booking_id, 4, '0', STR_PAD_LEFT)))
+        : '';
+    $rowCustomer = optional($sale->customer)->customer_name ?? $sale->sub_customer ?? 'N/A';
+    $rowDeliveryText = '';
+    if ($showDelivQty) {
+        if ($isBooking) {
+            if ($rem <= 0 && $ord > 0) {
+                $rowDeliveryText = 'Delivered (0 Rem)';
+            } elseif ($del > 0) {
+                $rowDeliveryText = 'Booking Partial (' . number_format($del) . '/' . number_format($ord) . ')';
+            } else {
+                $rowDeliveryText = 'Booking (' . number_format($rem) . ' Rem)';
+            }
+        } else {
+            if ($rem <= 0) {
+                $rowDeliveryText = 'Delivered (0 Rem)';
+            } elseif ($del > 0) {
+                $rowDeliveryText = 'Partial (' . number_format($del) . '/' . number_format($ord) . ')';
+            } else {
+                $rowDeliveryText = 'Pending (' . number_format($rem) . ' Rem)';
+            }
+        }
+    }
 @endphp
-<tr>
+<tr class="sale-data-row"
+    data-id="{{ $sale->id }}"
+    data-branch="{{ $rowBranch }}"
+    data-invoice="{{ $sale->invoice_no }}"
+    data-booking-ref="{{ $rowBookingRef }}"
+    data-type="{{ $isBooking ? 'Booking' : 'Direct' }}"
+    data-party="{{ ucfirst($sale->party_type) }}"
+    data-customer="{{ $rowCustomer }}"
+    data-total="{{ $totalAmt }}"
+    data-discount="{{ $rowDiscount }}"
+    data-paid="{{ $advPaid }}"
+    data-account="{{ $sale->received_account_names ?? '' }}"
+    data-balance="{{ $balDue }}"
+    data-delivery="{{ $rowDeliveryText }}"
+    data-date="{{ \Carbon\Carbon::parse($sale->created_at)->format('d-m-Y') }}">
     <td>{{ $sale->id }}</td>
     @if(Auth::check() && Auth::user()->hasRole('super admin'))
     <td>{{ $sale->branch->name ?? optional($sale->customer->branch)->name ?? 'N/A' }}</td>
@@ -631,7 +708,7 @@
                 var isNum = /^\d+$/.test(filterTrim);
                 var numVal = isNum ? parseInt(filterTrim, 10).toString() : null;
 
-                var rows = document.querySelectorAll('table tbody tr');
+                var rows = document.querySelectorAll('#salesTable tbody tr');
                 
                 rows.forEach(function(row) {
                     var match = false;
@@ -841,6 +918,218 @@
                 }
             });
         });
+
+        // ✅ Print Sales Records (Clean A4 Landscape Preview + Export)
+        var btnPrintSales = document.getElementById('btnPrintSalesList');
+        if (btnPrintSales) {
+            btnPrintSales.addEventListener('click', function() {
+                var isSuperAdmin = {{ (Auth::check() && Auth::user()->hasRole('super admin')) ? 'true' : 'false' }};
+                var showRecvAcc = {{ $showRecvAcc ? 'true' : 'false' }};
+                var showDelivQty = {{ $showDelivQty ? 'true' : 'false' }};
+                var companyName = @json($settings->invoice_company_name ?? 'AMEEN & SONS');
+                var activeFilter = @json($filter ?? 'today');
+                var fromDate = @json($fromDate ?? '');
+                var toDate = @json($toDate ?? '');
+                var searchVal = (document.getElementById('invoiceSearch') ? document.getElementById('invoiceSearch').value.trim() : '');
+
+                var periodParts = [];
+                if (activeFilter === 'range') {
+                    periodParts.push('Date Range: ' + (fromDate || 'Start') + ' to ' + (toDate || 'Today'));
+                } else if (activeFilter === 'all') {
+                    periodParts.push('Filter: All Sales');
+                } else {
+                    periodParts.push('Filter: Today (' + new Date().toLocaleDateString('en-GB') + ')');
+                }
+                if (searchVal) {
+                    periodParts.push('Search: "' + searchVal + '"');
+                }
+                periodParts.push('Printed: ' + new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
+                var periodStr = periodParts.join('  |  ');
+
+                function escHtml(str) {
+                    return String(str == null ? '' : str)
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;');
+                }
+                function fmtNum(val) {
+                    return Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                }
+
+                var visibleRows = Array.from(document.querySelectorAll('#salesTable tbody tr.sale-data-row'))
+                    .filter(function(tr) { return tr.style.display !== 'none'; });
+
+                if (visibleRows.length === 0) {
+                    alert('No sales records to print for the current filter/search.');
+                    return;
+                }
+
+                var sumTotal = 0, sumDiscount = 0, sumPaid = 0, sumBalance = 0;
+                var exportData = [];
+                var bodyHtml = '';
+
+                visibleRows.forEach(function(tr, idx) {
+                    var d = tr.dataset;
+                    var total = parseFloat(d.total) || 0;
+                    var discount = parseFloat(d.discount) || 0;
+                    var paid = parseFloat(d.paid) || 0;
+                    var balance = parseFloat(d.balance) || 0;
+
+                    sumTotal += total;
+                    sumDiscount += discount;
+                    sumPaid += paid;
+                    sumBalance += balance;
+
+                    exportData.push({
+                        sr: idx + 1,
+                        id: d.id || '',
+                        branch: d.branch || '',
+                        invoice: d.invoice || '',
+                        bookingRef: d.bookingRef || '',
+                        type: (d.type || '') + (d.party ? ' (' + d.party + ')' : ''),
+                        customer: d.customer || '',
+                        total: total.toFixed(2),
+                        discount: discount.toFixed(2),
+                        paid: paid.toFixed(2),
+                        account: d.account || '',
+                        balance: balance.toFixed(2),
+                        delivery: d.delivery || '',
+                        date: d.date || ''
+                    });
+
+                    bodyHtml += '<tr>' +
+                        '<td class="tc">' + (idx + 1) + '</td>' +
+                        '<td class="tc">' + escHtml(d.id) + '</td>' +
+                        '<td class="fw-b">' + escHtml(d.invoice) + (d.bookingRef ? '<div class="sub-txt">' + escHtml(d.bookingRef) + '</div>' : '') + '</td>' +
+                        '<td class="tc">' + escHtml(d.type) + '<div class="sub-txt">' + escHtml(d.party) + '</div></td>' +
+                        '<td>' + escHtml(d.customer) + '</td>' +
+                        '<td class="tr fw-b">' + fmtNum(total) + '</td>' +
+                        '<td class="tr">' + (discount > 0 ? fmtNum(discount) : '—') + '</td>' +
+                        '<td class="tr">' + (paid > 0 ? fmtNum(paid) : '—') + '</td>' +
+                        (showRecvAcc ? '<td>' + (d.account ? escHtml(d.account) : '—') + '</td>' : '') +
+                        '<td class="tr fw-b ' + (balance > 0 ? 'txt-red' : 'txt-green') + '">' + (balance > 0 ? fmtNum(balance) : 'Paid') + '</td>' +
+                        (showDelivQty ? '<td class="tc">' + escHtml(d.delivery) + '</td>' : '') +
+                        '<td class="tc">' + escHtml(d.date) + '</td>' +
+                    '</tr>';
+                });
+
+                var headerCols = '<th class="tc" style="width:36px;">#</th>' +
+                    '<th class="tc" style="width:48px;">ID</th>' +
+                    '<th>Invoice No</th>' +
+                    '<th class="tc">Type</th>' +
+                    '<th>Customer Name</th>' +
+                    '<th class="tr">Total Amount</th>' +
+                    '<th class="tr">Discount</th>' +
+                    '<th class="tr">Advance / Paid</th>' +
+                    (showRecvAcc ? '<th>Received In</th>' : '') +
+                    '<th class="tr">Balance Due</th>' +
+                    (showDelivQty ? '<th class="tc">Delivery Status</th>' : '') +
+                    '<th class="tc" style="width:94px;">Date</th>';
+
+                var fixedLeftCols = 5;
+                var footerHtml = '<tr>' +
+                    '<td colspan="' + fixedLeftCols + '" class="tr fw-b">GRAND TOTAL (' + visibleRows.length + ' Records)</td>' +
+                    '<td class="tr fw-b">' + fmtNum(sumTotal) + '</td>' +
+                    '<td class="tr fw-b">' + fmtNum(sumDiscount) + '</td>' +
+                    '<td class="tr fw-b">' + fmtNum(sumPaid) + '</td>' +
+                    (showRecvAcc ? '<td></td>' : '') +
+                    '<td class="tr fw-b txt-red">' + fmtNum(sumBalance) + '</td>' +
+                    (showDelivQty ? '<td></td>' : '') +
+                    '<td></td>' +
+                '</tr>';
+
+                var win = window.open('', '_blank');
+                if (!win) {
+                    window.print();
+                    return;
+                }
+
+                win.document.write('<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Sales Records Print</title>' +
+                    '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">' +
+                    '<style>' +
+                    '* { box-sizing: border-box; }' +
+                    'body { margin: 0; padding: 20px 16px 40px 16px; background: #f1f5f9; color: #000; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }' +
+                    '.action-toolbar { max-width: 1300px; margin: 0 auto 12px auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }' +
+                    '.report-badge { font-size: 13.5px; font-weight: 700; color: #1e3a5f; display: flex; align-items: center; gap: 8px; }' +
+                    '.btn-action { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 12.5px; font-weight: 700; border-radius: 6px; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; }' +
+                    '.btn-action:hover { background: #f8fafc; }' +
+                    '.btn-excel { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }' +
+                    '.btn-primary-p { background: #1e3a5f; color: #fff; border-color: #1e3a5f; }' +
+                    '.page-card { width: 100%; max-width: 960px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 18px 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }' +
+                    '.rpt-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2.5px solid #000; padding-bottom: 8px; margin-bottom: 12px; }' +
+                    '.rpt-company { font-size: 15px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; color: #000; }' +
+                    '.rpt-title { font-size: 21px; font-weight: 900; color: #000; margin: 2px 0; }' +
+                    '.rpt-meta { font-size: 11.5px; color: #334155; font-weight: 600; text-align: right; }' +
+                    '.kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }' +
+                    '.kpi-box { border: 1.5px solid #000; border-radius: 4px; padding: 6px 8px; background: #f8fafc; }' +
+                    '.kpi-label { font-size: 10px; font-weight: 700; text-transform: uppercase; color: #475569; }' +
+                    '.kpi-val { font-size: 14.5px; font-weight: 900; color: #000; margin-top: 2px; font-variant-numeric: tabular-nums; }' +
+                    'table { width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 12px; }' +
+                    'thead { display: table-header-group; }' +
+                    'tfoot { display: table-row-group; }' +
+                    'tr { page-break-inside: avoid; }' +
+                    'th { background: #f1f5f9; color: #000; font-weight: 800; font-size: 10.5px; text-transform: uppercase; border: 1px solid #000; padding: 6px 5px; text-align: left; }' +
+                    'td { border: 1px solid #334155; padding: 5px 5px; vertical-align: middle; color: #000; font-variant-numeric: tabular-nums; }' +
+                    'tbody tr:nth-child(even) { background: #f8fafc; }' +
+                    'tfoot td { background: #e2e8f0; border: 1.5px solid #000; font-size: 12.5px; padding: 7px 5px; }' +
+                    '.tc { text-align: center !important; } .tr { text-align: right !important; } .fw-b { font-weight: 700; }' +
+                    '.sub-txt { font-size: 10px; color: #475569; font-weight: 600; }' +
+                    '.txt-red { color: #b91c1c !important; } .txt-green { color: #15803d !important; }' +
+                    '@media print {' +
+                    '  @page { size: A4 portrait; margin: 6mm; }' +
+                    '  html, body { width: 100% !important; background: #fff !important; padding: 0 !important; margin: 0 !important; }' +
+                    '  .no-print { display: none !important; }' +
+                    '  .page-card { width: 100% !important; border: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; }' +
+                    '}' +
+                    '</style></head><body>' +
+                    '<div class="action-toolbar no-print">' +
+                        '<div class="report-badge"><i class="fas fa-receipt"></i> <span>Sales Records (' + visibleRows.length + ' Invoices)</span></div>' +
+                        '<div style="display:flex; gap:8px;">' +
+                            '<button id="btnExportSalesExcel" class="btn-action btn-excel"><i class="fas fa-file-excel"></i> Export Excel</button>' +
+                            '<button class="btn-action btn-primary-p" onclick="window.print()"><i class="fas fa-print"></i> Print</button>' +
+                            '<button class="btn-action" onclick="window.close()"><i class="fas fa-times"></i> Close</button>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="page-card">' +
+                        '<div class="rpt-header">' +
+                            '<div>' +
+                                '<div class="rpt-title">SALES RECORDS REPORT</div>' +
+                            '</div>' +
+                            '<div class="rpt-meta">' + escHtml(periodStr) + '</div>' +
+                        '</div>' +
+                        '<div class="kpi-grid">' +
+                            '<div class="kpi-box"><div class="kpi-label">Total Invoices</div><div class="kpi-val">' + visibleRows.length + '</div></div>' +
+                            '<div class="kpi-box"><div class="kpi-label">Total Amount</div><div class="kpi-val">' + fmtNum(sumTotal) + '</div></div>' +
+                            '<div class="kpi-box"><div class="kpi-label">Total Discount</div><div class="kpi-val">' + fmtNum(sumDiscount) + '</div></div>' +
+                            '<div class="kpi-box"><div class="kpi-label">Advance / Paid</div><div class="kpi-val txt-green">' + fmtNum(sumPaid) + '</div></div>' +
+                            '<div class="kpi-box"><div class="kpi-label">Balance Due</div><div class="kpi-val txt-red">' + fmtNum(sumBalance) + '</div></div>' +
+                        '</div>' +
+                        '<table><thead><tr>' + headerCols + '</tr></thead><tbody>' + bodyHtml + '</tbody><tfoot>' + footerHtml + '</tfoot></table>' +
+                    '</div></body></html>');
+                win.document.close();
+
+                var sc = win.document.createElement('script');
+                sc.textContent = 'var exportRows = ' + JSON.stringify(exportData) + ';' +
+                    'document.getElementById("btnExportSalesExcel").addEventListener("click", function() {' +
+                    '  var headers = ["#", "ID", "Branch", "Invoice No", "Booking Ref", "Type", "Customer", "Total Amount", "Discount", "Advance/Paid", "Received In", "Balance Due", "Delivery Status", "Date"];' +
+                    '  var lines = [headers.join(",")];' +
+                    '  exportRows.forEach(function(r) {' +
+                    '    var row = [r.sr, r.id, r.branch, r.invoice, r.bookingRef, r.type, r.customer, r.total, r.discount, r.paid, r.account, r.balance, r.delivery, r.date].map(function(v) {' +
+                    '      return "\\"" + String(v || "").replace(/"/g, "\\"\\"") + "\\"";' +
+                    '    });' +
+                    '    lines.push(row.join(","));' +
+                    '  });' +
+                    '  var blob = new Blob(["\\uFEFF" + lines.join("\\r\\n")], { type: "text/csv;charset=utf-8;" });' +
+                    '  var url = URL.createObjectURL(blob);' +
+                    '  var a = document.createElement("a");' +
+                    '  a.href = url; a.download = "Sales_Records_" + new Date().toISOString().slice(0,10) + ".csv";' +
+                    '  document.body.appendChild(a); a.click(); document.body.removeChild(a);' +
+                    '});';
+                win.document.body.appendChild(sc);
+                win.focus();
+            });
+        }
         
     });
 </script>
