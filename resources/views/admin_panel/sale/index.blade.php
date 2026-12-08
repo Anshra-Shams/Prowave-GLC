@@ -212,7 +212,7 @@
     @media print {
         @page {
             size: A4 portrait;
-            margin: 6mm;
+            margin: 3mm;
         }
         .no-print, .card-header .btn, .card-header form, .card-header input, .card-header .btn-group,
         .main-footer, .footer, .rt_nav_header, .nav-bottom, .navbar, .header, .sidebar, .sidebar-menu, .header-area,
@@ -1001,7 +1001,7 @@
                     bodyHtml += '<tr>' +
                         '<td class="tc">' + (idx + 1) + '</td>' +
                         '<td class="tc">' + escHtml(d.id) + '</td>' +
-                        '<td class="fw-b">' + escHtml(d.invoice) + (d.bookingRef ? '<div class="sub-txt">' + escHtml(d.bookingRef) + '</div>' : '') + '</td>' +
+                        '<td class="fw-b" style="white-space:nowrap;">' + escHtml(d.invoice) + (d.bookingRef ? '<div class="sub-txt">' + escHtml(d.bookingRef) + '</div>' : '') + '</td>' +
                         '<td class="tc">' + escHtml(d.type) + '<div class="sub-txt">' + escHtml(d.party) + '</div></td>' +
                         '<td>' + escHtml(d.customer) + '</td>' +
                         '<td class="tr fw-b">' + fmtNum(total) + '</td>' +
@@ -1010,7 +1010,7 @@
                         (showRecvAcc ? '<td>' + (d.account ? escHtml(d.account) : '—') + '</td>' : '') +
                         '<td class="tr fw-b ' + (balance > 0 ? 'txt-red' : 'txt-green') + '">' + (balance > 0 ? fmtNum(balance) : 'Paid') + '</td>' +
                         (showDelivQty ? '<td class="tc">' + escHtml(d.delivery) + '</td>' : '') +
-                        '<td class="tc">' + escHtml(d.date) + '</td>' +
+                        '<td class="tc" style="white-space:nowrap;">' + escHtml(d.date) + '</td>' +
                     '</tr>';
                 });
 
@@ -1057,27 +1057,27 @@
                     '.btn-excel { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }' +
                     '.btn-primary-p { background: #1e3a5f; color: #fff; border-color: #1e3a5f; }' +
                     '.page-card { width: 100%; max-width: 960px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 18px 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }' +
-                    '.rpt-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2.5px solid #000; padding-bottom: 8px; margin-bottom: 12px; }' +
-                    '.rpt-company { font-size: 15px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; color: #000; }' +
-                    '.rpt-title { font-size: 21px; font-weight: 900; color: #000; margin: 2px 0; }' +
-                    '.rpt-meta { font-size: 11.5px; color: #334155; font-weight: 600; text-align: right; }' +
+                    '.rpt-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 12px; }' +
+                    '.rpt-company { font-size: 16px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #000; }' +
+                    '.rpt-title { font-size: 22px; font-weight: 800; color: #000; margin: 2px 0; }' +
+                    '.rpt-meta { font-size: 13px; color: #000; font-weight: 600; text-align: right; }' +
                     '.kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }' +
-                    '.kpi-box { border: 1.5px solid #000; border-radius: 4px; padding: 6px 8px; background: #f8fafc; }' +
-                    '.kpi-label { font-size: 10px; font-weight: 700; text-transform: uppercase; color: #475569; }' +
-                    '.kpi-val { font-size: 14.5px; font-weight: 900; color: #000; margin-top: 2px; font-variant-numeric: tabular-nums; }' +
-                    'table { width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 12px; }' +
+                    '.kpi-box { border: 1.5px solid #000; border-radius: 4px; padding: 6px 8px; background: #fff; }' +
+                    '.kpi-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: #000; }' +
+                    '.kpi-val { font-size: 16.5px; font-weight: 800; color: #000; margin-top: 2px; font-variant-numeric: tabular-nums; }' +
+                    'table { width: 100%; border-collapse: collapse; border: 1.8px solid #000; font-size: 14px; color: #000; }' +
                     'thead { display: table-header-group; }' +
                     'tfoot { display: table-row-group; }' +
                     'tr { page-break-inside: avoid; }' +
-                    'th { background: #f1f5f9; color: #000; font-weight: 800; font-size: 10.5px; text-transform: uppercase; border: 1px solid #000; padding: 6px 5px; text-align: left; }' +
-                    'td { border: 1px solid #334155; padding: 5px 5px; vertical-align: middle; color: #000; font-variant-numeric: tabular-nums; }' +
+                    'th { background: #f1f5f9; color: #000; font-weight: 800; font-size: 12.5px; text-transform: uppercase; border: 1.3px solid #000; padding: 6px 5px; text-align: left; }' +
+                    'td { border: 1.1px solid #000; padding: 5.5px 5px; vertical-align: middle; color: #000; font-weight: 500; font-variant-numeric: tabular-nums; }' +
                     'tbody tr:nth-child(even) { background: #f8fafc; }' +
-                    'tfoot td { background: #e2e8f0; border: 1.5px solid #000; font-size: 12.5px; padding: 7px 5px; }' +
+                    'tfoot td { background: #e2e8f0; border: 1.8px solid #000; font-size: 14.5px; font-weight: 700; color: #000; padding: 6px 5px; }' +
                     '.tc { text-align: center !important; } .tr { text-align: right !important; } .fw-b { font-weight: 700; }' +
-                    '.sub-txt { font-size: 10px; color: #475569; font-weight: 600; }' +
-                    '.txt-red { color: #b91c1c !important; } .txt-green { color: #15803d !important; }' +
+                    '.sub-txt { font-size: 12px; color: #000; font-weight: 500; }' +
+                    '.txt-red { color: #000 !important; } .txt-green { color: #000 !important; }' +
                     '@media print {' +
-                    '  @page { size: A4 portrait; margin: 6mm; }' +
+                    '  @page { size: A4 portrait; margin: 3mm; }' +
                     '  html, body { width: 100% !important; background: #fff !important; padding: 0 !important; margin: 0 !important; }' +
                     '  .no-print { display: none !important; }' +
                     '  .page-card { width: 100% !important; border: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; }' +
