@@ -1114,7 +1114,7 @@
                             '<div class="kpi-box"><div class="kpi-label">Advance / Paid</div><div class="kpi-val txt-green">' + fmtNum(sumPaid) + '</div></div>' +
                             '<div class="kpi-box"><div class="kpi-label">Balance Due</div><div class="kpi-val txt-red">' + fmtNum(sumBalance) + '</div></div>' +
                         '</div>' +
-                        '<table><thead><tr>' + headerCols + '</tr></thead><tbody>' + bodyHtml + '</tbody><tfoot>' + footerHtml + '</tfoot></table>' +
+                        '<table><thead><tr>' + headerCols + '</tr></thead><tbody>' + bodyHtml + '</tbody></table>' +
                     '</div></body></html>');
                 win.document.close();
 
