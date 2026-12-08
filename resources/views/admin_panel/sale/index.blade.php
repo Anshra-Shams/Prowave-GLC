@@ -331,6 +331,7 @@
         ? ($sale->booking->invoice_no ?? ('BINV-' . str_pad($sale->booking_id, 4, '0', STR_PAD_LEFT)))
         : '';
     $rowCustomer = optional($sale->customer)->customer_name ?? $sale->sub_customer ?? 'N/A';
+    $rowCustomerUr = trim((string)(optional($sale->customer)->customer_name_ur ?? ''));
     $rowDeliveryText = '';
     if ($showDelivQty) {
         if ($isBooking) {
@@ -360,6 +361,7 @@
     data-type="{{ $isBooking ? 'Booking' : 'Direct' }}"
     data-party="{{ ucfirst($sale->party_type) }}"
     data-customer="{{ $rowCustomer }}"
+    data-customer-ur="{{ $rowCustomerUr }}"
     data-total="{{ $totalAmt }}"
     data-discount="{{ $rowDiscount }}"
     data-paid="{{ $advPaid }}"
@@ -988,7 +990,7 @@
                         invoice: d.invoice || '',
                         bookingRef: d.bookingRef || '',
                         type: (d.type || '') + (d.party ? ' (' + d.party + ')' : ''),
-                        customer: d.customer || '',
+                        customer: d.customerUr || d.customer || '',
                         total: total.toFixed(2),
                         discount: discount.toFixed(2),
                         paid: paid.toFixed(2),
@@ -998,12 +1000,15 @@
                         date: d.date || ''
                     });
 
+                    var custNameDisplay = d.customerUr ? d.customerUr : d.customer;
+                    var custCellStyle = d.customerUr ? ' style="direction:rtl; text-align:right; font-family:\'Noto Nastaliq Urdu\', \'Jameel Noori Nastaleeq\', \'Segoe UI\', Tahoma, Arial, sans-serif;"' : '';
+
                     bodyHtml += '<tr>' +
                         '<td class="tc">' + (idx + 1) + '</td>' +
                         '<td class="tc">' + escHtml(d.id) + '</td>' +
                         '<td class="fw-b" style="white-space:nowrap;">' + escHtml(d.invoice) + (d.bookingRef ? '<div class="sub-txt">' + escHtml(d.bookingRef) + '</div>' : '') + '</td>' +
                         '<td class="tc">' + escHtml(d.type) + '<div class="sub-txt">' + escHtml(d.party) + '</div></td>' +
-                        '<td>' + escHtml(d.customer) + '</td>' +
+                        '<td' + custCellStyle + '>' + escHtml(custNameDisplay) + '</td>' +
                         '<td class="tr fw-b">' + fmtNum(total) + '</td>' +
                         '<td class="tr">' + (discount > 0 ? fmtNum(discount) : '—') + '</td>' +
                         '<td class="tr">' + (paid > 0 ? fmtNum(paid) : '—') + '</td>' +
