@@ -212,7 +212,7 @@
     @media print {
         @page {
             size: A4 portrait;
-            margin: 3mm;
+            margin: 7mm 8mm;
         }
         .no-print, .card-header .btn, .card-header form, .card-header input, .card-header .btn-group,
         .main-footer, .footer, .rt_nav_header, .nav-bottom, .navbar, .header, .sidebar, .sidebar-menu, .header-area,
@@ -1077,10 +1077,19 @@
                     '.sub-txt { font-size: 12px; color: #000; font-weight: 500; }' +
                     '.txt-red { color: #000 !important; } .txt-green { color: #000 !important; }' +
                     '@media print {' +
-                    '  @page { size: A4 portrait; margin: 3mm; }' +
-                    '  html, body { width: 100% !important; background: #fff !important; padding: 0 !important; margin: 0 !important; }' +
+                    '  @page { size: A4 portrait; margin: 7mm 8mm; }' +
+                    '  html, body { width: 100% !important; max-width: 100% !important; background: #fff !important; padding: 0 !important; margin: 0 !important; }' +
                     '  .no-print { display: none !important; }' +
                     '  .page-card { width: 100% !important; border: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; }' +
+                    '  .rpt-title { font-size: 19px !important; }' +
+                    '  .rpt-meta { font-size: 11px !important; }' +
+                    '  .kpi-label { font-size: 9.5px !important; }' +
+                    '  .kpi-val { font-size: 14px !important; }' +
+                    '  table { width: 100% !important; max-width: 100% !important; font-size: 12px !important; }' +
+                    '  th { font-size: 10.5px !important; padding: 5px 3.5px !important; }' +
+                    '  td { font-size: 12px !important; padding: 4.5px 3.5px !important; word-break: break-word; }' +
+                    '  tfoot td { font-size: 12.5px !important; padding: 5px 3.5px !important; }' +
+                    '  .sub-txt { font-size: 10.5px !important; }' +
                     '}' +
                     '</style></head><body>' +
                     '<div class="action-toolbar no-print">' +
