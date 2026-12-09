@@ -309,7 +309,7 @@
                         <th>Delivery / Remaining Qty</th>
                         @endif
                         @if($showPrintCol)
-                        <th class="text-center">Print</th>
+                        <th class="text-center" style="width: 65px; min-width: 65px;">Print</th>
                         @endif
                         {{-- <th>Receipt</th> --}}
                         <th>Date</th>
@@ -510,8 +510,8 @@
     </td>
     @endif
     @if($showPrintCol)
-    <td class="text-center">
-        <input type="checkbox" class="form-check-input sale-print-checkbox" data-id="{{ $sale->id }}" {{ !empty($sale->is_printed) ? 'checked' : '' }} style="cursor: pointer; width: 17px; height: 17px;">
+    <td class="text-center align-middle" style="width: 65px; min-width: 65px;">
+        <input type="checkbox" class="sale-print-checkbox" data-id="{{ $sale->id }}" {{ !empty($sale->is_printed) ? 'checked' : '' }} style="cursor: pointer; width: 17px; height: 17px; position: static; margin: 0; vertical-align: middle;">
     </td>
     @endif
     {{-- <td>{{ number_format($sale->receipt1 + $sale->receipt2, 2) }}</td> --}}
