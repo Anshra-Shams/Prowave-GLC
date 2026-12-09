@@ -201,6 +201,29 @@
                                 </div>
                             </div>
 
+                            {{-- TOGGLE 2.5: PRINT CHECKBOX COLUMN --}}
+                            <div class="p-3 rounded-3 border bg-light-subtle d-flex align-items-center justify-content-between flex-wrap gap-3 hover-shadow transition-all">
+                                <div class="d-flex align-items-start gap-3">
+                                    <div class="bg-primary-subtle text-primary p-3 rounded-3 fs-4">
+                                        <i class="fas fa-print"></i>
+                                    </div>
+                                    <div>
+                                        <h6 class="fw-bold mb-1 text-dark">Print Column (Checkbox)</h6>
+                                        <p class="text-muted small mb-0">
+                                            Sales records table par <strong>Print</strong> checkbox column show ya hide karein.
+                                        </p>
+                                    </div>
+                                </div>
+                                <div class="form-check form-switch form-switch-md">
+                                    <input class="form-check-input style-switch" type="checkbox" name="show_print_column" id="show_print_column" {{ ($settings->show_print_column ?? true) ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold" for="show_print_column">
+                                        <span class="badge {{ ($settings->show_print_column ?? true) ? 'bg-primary' : 'bg-secondary' }}" id="badge_print_column">
+                                            {{ ($settings->show_print_column ?? true) ? 'Show Print' : 'Hidden' }}
+                                        </span>
+                                    </label>
+                                </div>
+                            </div>
+
                             {{-- TOGGLE 3: TODAY / ALL SALES BUTTONS --}}
                             <div class="p-3 rounded-3 border bg-light-subtle d-flex align-items-center justify-content-between flex-wrap gap-3 hover-shadow transition-all">
                                 <div class="d-flex align-items-start gap-3">

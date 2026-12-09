@@ -246,6 +246,7 @@
             $settings = $settings ?? \App\Models\SaleSetting::getSettings();
             $showRecvAcc = (bool)($settings->show_received_account ?? false);
             $showDelivQty = (bool)($settings->show_delivery_remaining_qty ?? true);
+            $showPrintCol = (bool)($settings->show_print_column ?? true);
             $showTodayAllButtons = (bool)($settings->show_today_all_buttons ?? true);
         @endphp
 
@@ -306,6 +307,9 @@
                         <th>Balance Due</th>
                         @if($showDelivQty)
                         <th>Delivery / Remaining Qty</th>
+                        @endif
+                        @if($showPrintCol)
+                        <th class="text-center">Print</th>
                         @endif
                         {{-- <th>Receipt</th> --}}
                         <th>Date</th>
@@ -503,6 +507,11 @@
                 <i class="fas fa-eye me-1"></i>View Details
             </button>
         </div>
+    </td>
+    @endif
+    @if($showPrintCol)
+    <td class="text-center">
+        <input type="checkbox" class="form-check-input sale-print-checkbox" data-id="{{ $sale->id }}" {{ !empty($sale->is_printed) ? 'checked' : '' }} style="cursor: pointer; width: 17px; height: 17px;">
     </td>
     @endif
     {{-- <td>{{ number_format($sale->receipt1 + $sale->receipt2, 2) }}</td> --}}
@@ -1145,6 +1154,24 @@
             });
         }
         
+        $(document).on('change', '.sale-print-checkbox', function() {
+            var $cb = $(this);
+            var saleId = $cb.data('id');
+            var isPrinted = $cb.is(':checked') ? 1 : 0;
+            $.ajax({
+                url: '/sale/' + saleId + '/toggle-print',
+                type: 'POST',
+                data: {
+                    _token: '{{ csrf_token() }}',
+                    is_printed: isPrinted
+                },
+                error: function() {
+                    $cb.prop('checked', !isPrinted);
+                    alert('Could not update print status.');
+                }
+            });
+        });
+
     });
 </script>
 @endsection

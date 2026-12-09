@@ -30,6 +30,7 @@ class SaleSettingController extends Controller
             'show_watt' => $request->has('show_watt'),
             'show_received_account' => $request->has('show_received_account'),
             'show_delivery_remaining_qty' => $request->has('show_delivery_remaining_qty'),
+            'show_print_column' => $request->has('show_print_column'),
             'show_today_all_buttons' => $request->has('show_today_all_buttons'),
             'warehouse_mode' => $request->input('warehouse_mode', 'global') === 'product_wise' ? 'product_wise' : 'global',
             'receipt_voucher_mode' => in_array($request->input('receipt_voucher_mode'), ['standard', 'single_table']) ? $request->input('receipt_voucher_mode') : 'standard',

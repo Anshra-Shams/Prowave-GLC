@@ -8368,4 +8368,19 @@ public function finddc($invoice)
             ], 500);
         }
     }
+
+    /**
+     * Toggle printed status for a sale record.
+     */
+    public function togglePrint(Request $request, $id)
+    {
+        $sale = Sale::findOrFail($id);
+        $sale->is_printed = $request->boolean('is_printed');
+        $sale->save();
+
+        return response()->json([
+            'success' => true,
+            'is_printed' => (bool) $sale->is_printed,
+        ]);
+    }
 }

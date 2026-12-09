@@ -37,6 +37,7 @@ class SaleSetting extends Model
         'invoice_price_rate_format',
         'show_received_account',
         'show_delivery_remaining_qty',
+        'show_print_column',
         'show_today_all_buttons',
     ];
 
@@ -47,6 +48,7 @@ class SaleSetting extends Model
         'show_watt' => 'boolean',
         'show_received_account' => 'boolean',
         'show_delivery_remaining_qty' => 'boolean',
+        'show_print_column' => 'boolean',
         'show_today_all_buttons' => 'boolean',
         'warehouse_mode' => 'string',
         'receipt_voucher_mode' => 'string',
@@ -96,6 +98,7 @@ class SaleSetting extends Model
             'invoice_price_rate_format' => 'both',
             'show_received_account' => false,
             'show_delivery_remaining_qty' => true,
+            'show_print_column' => true,
             'show_today_all_buttons' => true,
         ]);
     }
