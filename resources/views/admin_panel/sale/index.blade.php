@@ -364,6 +364,7 @@
     data-customer-ur="{{ $rowCustomerUr }}"
     data-total="{{ $totalAmt }}"
     data-discount="{{ $rowDiscount }}"
+    data-remarks="{{ $sale->remarks ?? '' }}"
     data-paid="{{ $advPaid }}"
     data-account="{{ $sale->received_account_names ?? '' }}"
     data-balance="{{ $balDue }}"
@@ -993,6 +994,7 @@
                         customer: d.customerUr || d.customer || '',
                         total: total.toFixed(2),
                         discount: discount.toFixed(2),
+                        remarks: d.remarks || '',
                         paid: paid.toFixed(2),
                         account: d.account || '',
                         balance: balance.toFixed(2),
@@ -1010,7 +1012,7 @@
                         '<td class="tc">' + escHtml(d.type) + '<div class="sub-txt">' + escHtml(d.party) + '</div></td>' +
                         '<td' + custCellStyle + '>' + escHtml(custNameDisplay) + '</td>' +
                         '<td class="tr fw-b">' + fmtNum(total) + '</td>' +
-                        '<td class="tr">' + (discount > 0 ? fmtNum(discount) : '—') + '</td>' +
+                        '<td></td>' +
                         '<td class="tr">' + (paid > 0 ? fmtNum(paid) : '—') + '</td>' +
                         (showRecvAcc ? '<td>' + (d.account ? escHtml(d.account) : '—') + '</td>' : '') +
                         '<td class="tr fw-b ' + (balance > 0 ? 'txt-red' : 'txt-green') + '">' + (balance > 0 ? fmtNum(balance) : 'Paid') + '</td>' +
@@ -1025,7 +1027,7 @@
                     '<th class="tc">Type</th>' +
                     '<th>Customer Name</th>' +
                     '<th class="tr">Total Amount</th>' +
-                    '<th class="tr">Discount</th>' +
+                    '<th>Remarks</th>' +
                     '<th class="tr">Advance / Paid</th>' +
                     (showRecvAcc ? '<th>Received In</th>' : '') +
                     '<th class="tr">Balance Due</th>' +
@@ -1126,10 +1128,10 @@
                 var sc = win.document.createElement('script');
                 sc.textContent = 'var exportRows = ' + JSON.stringify(exportData) + ';' +
                     'document.getElementById("btnExportSalesExcel").addEventListener("click", function() {' +
-                    '  var headers = ["#", "ID", "Branch", "Invoice No", "Booking Ref", "Type", "Customer", "Total Amount", "Discount", "Advance/Paid", "Received In", "Balance Due", "Delivery Status", "Date"];' +
+                    '  var headers = ["#", "ID", "Branch", "Invoice No", "Booking Ref", "Type", "Customer", "Total Amount", "Remarks", "Advance/Paid", "Received In", "Balance Due", "Delivery Status", "Date"];' +
                     '  var lines = [headers.join(",")];' +
                     '  exportRows.forEach(function(r) {' +
-                    '    var row = [r.sr, r.id, r.branch, r.invoice, r.bookingRef, r.type, r.customer, r.total, r.discount, r.paid, r.account, r.balance, r.delivery, r.date].map(function(v) {' +
+                    '    var row = [r.sr, r.id, r.branch, r.invoice, r.bookingRef, r.type, r.customer, r.total, r.remarks, r.paid, r.account, r.balance, r.delivery, r.date].map(function(v) {' +
                     '      return "\\"" + String(v || "").replace(/"/g, "\\"\\"") + "\\"";' +
                     '    });' +
                     '    lines.push(row.join(","));' +
