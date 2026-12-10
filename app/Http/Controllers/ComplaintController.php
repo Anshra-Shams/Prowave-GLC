@@ -83,47 +83,55 @@ class ComplaintController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $hasMultiple = is_array($request->products) && count($request->products) > 0;
+
+        $rules = [
             'scenario_type'    => 'required|in:walk_in,remote,home_service',
             'branch_id'        => 'required|exists:branches,id',
             'customer_name'    => 'required|string|max:255',
             'customer_mobile'  => 'nullable|string|max:20',
             'customer_address' => 'nullable|string',
-            'issue_description'=> 'required|string',
             'complaint_date'   => 'required|date',
-            'product_name'     => 'nullable|string|max:255',
-            'product_serial'   => 'nullable|string|max:100',
-            'product_model'    => 'nullable|string|max:100',
             'photo_path'       => 'nullable|image|max:4096',
-            'is_product_part'   => 'nullable',
-            'product_part_name' => 'nullable|required_if:is_product_part,1|string|max:255',
             // Home service fields
             'technician_name'  => 'nullable|required_if:scenario_type,home_service|string|max:255',
             'visit_date'       => 'nullable|required_if:scenario_type,home_service|date',
             'visiting_charges' => 'nullable|numeric|min:0',
-        ]);
+        ];
+
+        if ($hasMultiple) {
+            $rules['products']                      = 'required|array|min:1';
+            $rules['products.*.product_id']         = 'nullable|exists:products,id';
+            $rules['products.*.product_name']       = 'nullable|string|max:255';
+            $rules['products.*.product_serial']     = 'nullable|string|max:100';
+            $rules['products.*.product_model']      = 'nullable|string|max:100';
+            $rules['products.*.is_product_part']    = 'nullable';
+            $rules['products.*.product_part_name']  = 'nullable|required_if:products.*.is_product_part,1|string|max:255';
+            $rules['products.*.issue_description']  = 'nullable|string';
+            $rules['issue_description']             = 'required|string';
+            $rules['is_product_part']               = 'nullable';
+            $rules['product_part_name']             = 'nullable|required_if:is_product_part,1|string|max:255';
+        } else {
+            $rules['issue_description'] = 'required|string';
+            $rules['product_name']      = 'nullable|string|max:255';
+            $rules['product_serial']    = 'nullable|string|max:100';
+            $rules['product_model']     = 'nullable|string|max:100';
+            $rules['is_product_part']   = 'nullable';
+            $rules['product_part_name'] = 'nullable|required_if:is_product_part,1|string|max:255';
+        }
+
+        $request->validate($rules);
 
         $branchId = $request->branch_id;
 
-        // Generate complaint number
-        $complaintNo = Complaint::generateComplaintNo($branchId);
-
-        // Handle photo upload
+        // Handle photo upload (shared across items if uploaded)
         $photoPath = null;
         if ($request->hasFile('photo_path')) {
             $photoPath = $request->file('photo_path')
                 ->store('complaint-photos', 'public');
         }
 
-        // Create complaint
-        $complaint = Complaint::create([
-            'complaint_no'      => $complaintNo,
-            'branch_id'         => $branchId,
-            'scenario_type'     => $request->scenario_type,
-            'customer_id'       => $request->customer_id ?: null,
-            'customer_name'     => $request->customer_name,
-            'customer_mobile'   => $request->customer_mobile,
-            'customer_address'  => $request->customer_address,
+        $items = $hasMultiple ? array_values($request->products) : [[
             'product_id'        => $request->product_id ?: null,
             'product_name'      => $request->product_name,
             'product_serial'    => $request->product_serial,
@@ -131,43 +139,80 @@ class ComplaintController extends Controller
             'is_product_part'   => $request->has('is_product_part') ? (bool)$request->is_product_part : false,
             'product_part_name' => $request->product_part_name,
             'issue_description' => $request->issue_description,
-            'complaint_date'    => $request->complaint_date,
-            'photo_path'        => $photoPath,
-            'status'            => 'pending',
-            'created_by'        => Auth::id(),
-        ]);
+        ]];
 
-        // Generate barcode and save
-        $this->generateAndSaveBarcode($complaint);
+        $createdComplaints = [];
 
-        // Log initial status
-        ComplaintStatusLog::create([
-            'complaint_id' => $complaint->id,
-            'old_status'   => null,
-            'new_status'   => 'pending',
-            'notes'        => 'Complaint registered.',
-            'changed_by'   => Auth::id(),
-        ]);
+        foreach ($items as $item) {
+            $complaintNo = Complaint::generateComplaintNo($branchId);
 
-        // If home_service scenario, create first visit record
-        if ($request->scenario_type === 'home_service' && $request->filled('technician_name')) {
-            ComplaintHomeService::create([
-                'complaint_id'     => $complaint->id,
-                'technician_name'  => $request->technician_name,
-                'visit_date'       => $request->visit_date,
-                'visit_time'       => $request->visit_time,
-                'visiting_charges' => $request->visiting_charges ?? 0,
-                'visit_notes'      => $request->visit_notes,
-                'visit_status'     => 'scheduled',
-                'created_by'       => Auth::id(),
+            $rawIsPart = $item['is_product_part'] ?? $request->input('is_product_part', '0');
+            $isPart = !empty($rawIsPart) && (string)$rawIsPart === '1';
+            $partName = $item['product_part_name'] ?? $request->product_part_name;
+            $issueDesc = $item['issue_description'] ?? $request->issue_description;
+
+            $complaint = Complaint::create([
+                'complaint_no'      => $complaintNo,
+                'branch_id'         => $branchId,
+                'scenario_type'     => $request->scenario_type,
+                'customer_id'       => $request->customer_id ?: null,
+                'customer_name'     => $request->customer_name,
+                'customer_mobile'   => $request->customer_mobile,
+                'customer_address'  => $request->customer_address,
+                'product_id'        => !empty($item['product_id']) ? $item['product_id'] : null,
+                'product_name'      => $item['product_name'] ?? null,
+                'product_serial'    => $item['product_serial'] ?? null,
+                'product_model'     => $item['product_model'] ?? null,
+                'is_product_part'   => $isPart,
+                'product_part_name' => $isPart ? $partName : null,
+                'issue_description' => $issueDesc,
+                'complaint_date'    => $request->complaint_date,
+                'photo_path'        => $photoPath,
+                'status'            => 'pending',
+                'created_by'        => Auth::id(),
             ]);
 
-            // Set in_progress when home service is scheduled
-            $complaint->update(['status' => 'in_progress']);
+            // Generate barcode and save
+            $this->generateAndSaveBarcode($complaint);
+
+            // Log initial status
+            ComplaintStatusLog::create([
+                'complaint_id' => $complaint->id,
+                'old_status'   => null,
+                'new_status'   => 'pending',
+                'notes'        => 'Complaint registered.',
+                'changed_by'   => Auth::id(),
+            ]);
+
+            // If home_service scenario, create first visit record
+            if ($request->scenario_type === 'home_service' && $request->filled('technician_name')) {
+                ComplaintHomeService::create([
+                    'complaint_id'     => $complaint->id,
+                    'technician_name'  => $request->technician_name,
+                    'visit_date'       => $request->visit_date,
+                    'visit_time'       => $request->visit_time,
+                    'visiting_charges' => $request->visiting_charges ?? 0,
+                    'visit_notes'      => $request->visit_notes,
+                    'visit_status'     => 'scheduled',
+                    'created_by'       => Auth::id(),
+                ]);
+
+                // Set in_progress when home service is scheduled
+                $complaint->update(['status' => 'in_progress']);
+            }
+
+            $createdComplaints[] = $complaint;
         }
 
-        return redirect()->route('complaints.show', $complaint->id)
-            ->with('success', "Complaint {$complaintNo} registered successfully!");
+        if (count($createdComplaints) === 1) {
+            $single = $createdComplaints[0];
+            return redirect()->route('complaints.show', $single->id)
+                ->with('success', "Complaint {$single->complaint_no} registered successfully!");
+        }
+
+        $nos = collect($createdComplaints)->pluck('complaint_no')->implode(', ');
+        return redirect()->route('complaints.index')
+            ->with('success', count($createdComplaints) . " complaints registered successfully: {$nos}");
     }
 
     public function show($id)
@@ -224,13 +269,18 @@ class ComplaintController extends Controller
 
         $oldStatus = $complaint->status;
 
+        $hasProductsArray = is_array($request->products) && count($request->products) > 0;
+        $firstItem = $hasProductsArray ? array_values($request->products)[0] : null;
+
         $complaint->update([
+            'customer_id'      => $request->customer_id ?: null,
             'customer_name'    => $request->customer_name,
             'customer_mobile'  => $request->customer_mobile,
             'customer_address' => $request->customer_address,
-            'product_name'     => $request->product_name,
-            'product_serial'   => $request->product_serial,
-            'product_model'    => $request->product_model,
+            'product_id'       => $hasProductsArray ? (!empty($firstItem['product_id']) ? $firstItem['product_id'] : null) : ($request->product_id ?: $complaint->product_id),
+            'product_name'     => $hasProductsArray ? ($firstItem['product_name'] ?? null) : $request->product_name,
+            'product_serial'   => $hasProductsArray ? ($firstItem['product_serial'] ?? null) : $request->product_serial,
+            'product_model'    => $hasProductsArray ? ($firstItem['product_model'] ?? null) : $request->product_model,
             'is_product_part'   => $request->has('is_product_part') ? (bool)$request->is_product_part : false,
             'product_part_name' => $request->product_part_name,
             'issue_description'=> $request->issue_description,
@@ -241,6 +291,46 @@ class ComplaintController extends Controller
             'resolved_date'    => $request->resolved_date,
             'resolved_by'      => in_array($request->status, ['resolved', 'closed']) ? Auth::id() : $complaint->resolved_by,
         ]);
+
+        // If additional products were added during edit, create separate complaints for them
+        if ($hasProductsArray && count($request->products) > 1) {
+            $extraItems = array_slice(array_values($request->products), 1);
+            $isPart = $request->has('is_product_part') && (string)$request->is_product_part === '1';
+
+            foreach ($extraItems as $item) {
+                $newNo = Complaint::generateComplaintNo($complaint->branch_id);
+                $newComplaint = Complaint::create([
+                    'complaint_no'      => $newNo,
+                    'branch_id'         => $complaint->branch_id,
+                    'scenario_type'     => $complaint->scenario_type,
+                    'customer_id'       => $complaint->customer_id,
+                    'customer_name'     => $request->customer_name,
+                    'customer_mobile'   => $request->customer_mobile,
+                    'customer_address'  => $request->customer_address,
+                    'product_id'        => !empty($item['product_id']) ? $item['product_id'] : null,
+                    'product_name'      => $item['product_name'] ?? null,
+                    'product_serial'    => $item['product_serial'] ?? null,
+                    'product_model'     => $item['product_model'] ?? null,
+                    'is_product_part'   => $isPart,
+                    'product_part_name' => $isPart ? $request->product_part_name : null,
+                    'issue_description' => $request->issue_description,
+                    'complaint_date'    => $complaint->complaint_date,
+                    'photo_path'        => $complaint->photo_path,
+                    'status'            => 'pending',
+                    'created_by'        => Auth::id(),
+                ]);
+
+                $this->generateAndSaveBarcode($newComplaint);
+
+                ComplaintStatusLog::create([
+                    'complaint_id' => $newComplaint->id,
+                    'old_status'   => null,
+                    'new_status'   => 'pending',
+                    'notes'        => "Complaint registered (added from {$complaint->complaint_no}).",
+                    'changed_by'   => Auth::id(),
+                ]);
+            }
+        }
 
         // Log status change
         if ($oldStatus !== $request->status) {

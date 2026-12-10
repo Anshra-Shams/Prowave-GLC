@@ -38,34 +38,95 @@
                 <div class="section-title"><i class="fas fa-user mr-1"></i>Customer Information</div>
                 <div class="row">
                     <div class="col-md-4 mb-3">
+                        <label class="form-label">Select Registered Customer (Optional)</label>
+                        <select name="customer_id" id="customer_select" class="form-control form-control-sm select2">
+                            <option value="">-- Walk-in / New Customer --</option>
+                            @foreach($customers as $cust)
+                            <option value="{{ $cust->id }}"
+                                data-name="{{ $cust->customer_name }}"
+                                data-mobile="{{ $cust->mobile }}"
+                                data-address="{{ $cust->address }}"
+                                {{ old('customer_id', $complaint->customer_id) == $cust->id ? 'selected' : '' }}>
+                                {{ $cust->customer_name }} ({{ $cust->mobile ?? 'No mobile' }})
+                            </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-4 mb-3">
                         <label class="form-label">Customer Name <span class="required-star">*</span></label>
-                        <input type="text" name="customer_name" class="form-control form-control-sm" value="{{ old('customer_name', $complaint->customer_name) }}" required>
+                        <input type="text" name="customer_name" id="cust_name" class="form-control form-control-sm" value="{{ old('customer_name', $complaint->customer_name) }}" required>
                     </div>
                     <div class="col-md-4 mb-3">
                         <label class="form-label">Mobile</label>
-                        <input type="text" name="customer_mobile" class="form-control form-control-sm" value="{{ old('customer_mobile', $complaint->customer_mobile) }}">
+                        <input type="text" name="customer_mobile" id="cust_mobile" class="form-control form-control-sm" value="{{ old('customer_mobile', $complaint->customer_mobile) }}">
                     </div>
-                    <div class="col-md-4 mb-3">
+                    <div class="col-md-12 mb-3">
                         <label class="form-label">Address</label>
-                        <textarea name="customer_address" class="form-control form-control-sm" rows="2">{{ old('customer_address', $complaint->customer_address) }}</textarea>
+                        <textarea name="customer_address" id="cust_address" class="form-control form-control-sm" rows="2">{{ old('customer_address', $complaint->customer_address) }}</textarea>
                     </div>
                 </div>
 
                 {{-- Product --}}
-                <div class="section-title"><i class="fas fa-box mr-1"></i>Product Information</div>
-                <div class="row">
-                    <div class="col-md-4 mb-3">
-                        <label class="form-label">Product Name</label>
-                        <input type="text" name="product_name" class="form-control form-control-sm" value="{{ old('product_name', $complaint->product_name) }}">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div class="section-title mb-0 flex-grow-1"><i class="fas fa-box mr-1"></i>Product Information</div>
+                    <button type="button" id="addProductBtn" class="btn btn-sm btn-outline-primary ml-3">
+                        <i class="fas fa-plus mr-1"></i>Add Another Product
+                    </button>
+                </div>
+
+                <template id="productOptionsTemplate">
+                    <option value="">-- Search product --</option>
+                    @foreach($products as $prod)
+                    <option value="{{ $prod->id }}" data-name="{{ $prod->item_name }}">
+                        {{ $prod->item_name }} ({{ $prod->item_code }})
+                    </option>
+                    @endforeach
+                </template>
+
+                <div id="productItemsContainer">
+                    @php
+                        $oldProducts = old('products', [[
+                            'product_id' => old('product_id', $complaint->product_id),
+                            'product_name' => old('product_name', $complaint->product_name),
+                            'product_serial' => old('product_serial', $complaint->product_serial),
+                            'product_model' => old('product_model', $complaint->product_model),
+                        ]]);
+                    @endphp
+
+                    @foreach($oldProducts as $idx => $item)
+                    <div class="row align-items-end product-item-card mb-2" data-index="{{ $idx }}">
+                        <div class="col-md-4 mb-2">
+                            <label class="form-label">Select from Catalog (Optional)</label>
+                            <select name="products[{{ $idx }}][product_id]" class="form-control form-control-sm select2 product-select">
+                                <option value="">-- Search product --</option>
+                                @foreach($products as $prod)
+                                <option value="{{ $prod->id }}"
+                                    data-name="{{ $prod->item_name }}"
+                                    {{ ($item['product_id'] ?? '') == $prod->id ? 'selected' : '' }}>
+                                    {{ $prod->item_name }} ({{ $prod->item_code }})
+                                </option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-3 mb-2">
+                            <label class="form-label">Product Name</label>
+                            <input type="text" name="products[{{ $idx }}][product_name]" class="form-control form-control-sm prod-name" placeholder="Product name" value="{{ $item['product_name'] ?? '' }}">
+                        </div>
+                        <div class="col-md-2 mb-2">
+                            <label class="form-label">Serial / IMEI</label>
+                            <input type="text" name="products[{{ $idx }}][product_serial]" class="form-control form-control-sm" placeholder="Serial no." value="{{ $item['product_serial'] ?? '' }}">
+                        </div>
+                        <div class="col-md-2 mb-2">
+                            <label class="form-label">Model</label>
+                            <input type="text" name="products[{{ $idx }}][product_model]" class="form-control form-control-sm" placeholder="Model no." value="{{ $item['product_model'] ?? '' }}">
+                        </div>
+                        <div class="col-md-1 mb-2 text-right">
+                            <button type="button" class="btn btn-sm btn-outline-danger remove-product-btn" title="Remove" style="{{ count($oldProducts) > 1 ? '' : 'display:none;' }}">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
                     </div>
-                    <div class="col-md-4 mb-3">
-                        <label class="form-label">Serial / IMEI</label>
-                        <input type="text" name="product_serial" class="form-control form-control-sm" value="{{ old('product_serial', $complaint->product_serial) }}">
-                    </div>
-                    <div class="col-md-4 mb-3">
-                        <label class="form-label">Model</label>
-                        <input type="text" name="product_model" class="form-control form-control-sm" value="{{ old('product_model', $complaint->product_model) }}">
-                    </div>
+                    @endforeach
                 </div>
 
                 <div class="row">
@@ -151,6 +212,79 @@ $(document).ready(function() {
             $('#resTypeBlock').hide();
         }
     }).trigger('change');
+
+    // Initialize Select2 if available
+    if ($.fn.select2) {
+        $('.select2').select2({ placeholder: '-- Search --', allowClear: true, width: '100%' });
+    }
+
+    // Auto-fill customer fields when customer selected
+    $('#customer_select').on('change', function() {
+        const selected = $(this).find(':selected');
+        if (selected.val()) {
+            $('#cust_name').val(selected.data('name'));
+            $('#cust_mobile').val(selected.data('mobile'));
+            $('#cust_address').val(selected.data('address'));
+        }
+    });
+
+    // Auto-fill product name when catalog product selected
+    $(document).on('change', '.product-select', function() {
+        const selected = $(this).find(':selected');
+        const card = $(this).closest('.product-item-card');
+        if (selected.val()) {
+            card.find('.prod-name').val(selected.data('name'));
+        }
+    });
+
+    // Add Another Product row
+    let productIndex = $('#productItemsContainer .product-item-card').length;
+
+    function updateRemoveButtons() {
+        const cards = $('#productItemsContainer .product-item-card');
+        cards.find('.remove-product-btn').toggle(cards.length > 1);
+    }
+
+    $('#addProductBtn').on('click', function() {
+        const idx = productIndex++;
+        const cleanOptions = $('#productOptionsTemplate').html();
+        const cardHtml = `
+            <div class="row align-items-end product-item-card mb-2" data-index="${idx}">
+                <div class="col-md-4 mb-2">
+                    <select name="products[${idx}][product_id]" class="form-control form-control-sm select2 product-select">
+                        ${cleanOptions}
+                    </select>
+                </div>
+                <div class="col-md-3 mb-2">
+                    <input type="text" name="products[${idx}][product_name]" class="form-control form-control-sm prod-name" placeholder="Product name">
+                </div>
+                <div class="col-md-2 mb-2">
+                    <input type="text" name="products[${idx}][product_serial]" class="form-control form-control-sm" placeholder="Serial no.">
+                </div>
+                <div class="col-md-2 mb-2">
+                    <input type="text" name="products[${idx}][product_model]" class="form-control form-control-sm" placeholder="Model no.">
+                </div>
+                <div class="col-md-1 mb-2 text-right">
+                    <button type="button" class="btn btn-sm btn-outline-danger remove-product-btn" title="Remove">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </div>
+        `;
+
+        const $newCard = $(cardHtml);
+        $newCard.find('.product-select').val('');
+        $('#productItemsContainer').append($newCard);
+        if ($.fn.select2) {
+            $newCard.find('.select2').select2({ placeholder: '-- Search --', allowClear: true, width: '100%' });
+        }
+        updateRemoveButtons();
+    });
+
+    $(document).on('click', '.remove-product-btn', function() {
+        $(this).closest('.product-item-card').remove();
+        updateRemoveButtons();
+    });
 
     $('input[name="is_product_part"]').on('change', function() {
         if ($(this).val() === '1') {
