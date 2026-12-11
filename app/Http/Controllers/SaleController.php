@@ -4484,7 +4484,6 @@ public function finddc($invoice)
                     DB::table('stocks')->insert([
                         'product_id'   => $product_id,
                         'branch_id'    => $branchId,
-                        'warehouse_id' => $targetWhId,
                         'qty'          => (float)$retPieces,
                         'reserved_qty' => 0,
                         'created_at'   => now(),
