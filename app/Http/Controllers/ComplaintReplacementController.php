@@ -219,6 +219,165 @@ class ComplaintReplacementController extends Controller
     /**
      * Transfer damaged stock to warehouse
      */
+    public function storeDamaged(Request $request)
+    {
+        $user = Auth::user();
+        $isSuperAdmin = $user->hasRole('super admin');
+
+        $request->validate([
+            'branch_id'     => $isSuperAdmin ? 'required|exists:branches,id' : 'nullable',
+            'location_type' => 'required|in:shop,warehouse',
+            'warehouse_id'  => 'required_if:location_type,warehouse|nullable|exists:warehouses,id',
+            'product_id'    => 'required|exists:products,id',
+            'quantity'      => 'required|numeric|min:0.001',
+            'is_part'       => 'nullable|boolean',
+            'part_name'     => 'required_if:is_part,1|nullable|string|max:255',
+        ]);
+
+        $branchId    = $isSuperAdmin ? (int) $request->branch_id : (int) $user->branch_id;
+        $warehouseId = $request->location_type === 'warehouse' ? (int) $request->warehouse_id : null;
+        $productId   = (int) $request->product_id;
+        $qty         = (float) $request->quantity;
+        $isPart      = (bool) $request->boolean('is_part');
+        $partName    = $isPart ? trim((string) $request->part_name) : null;
+
+        try {
+            DB::transaction(function () use ($branchId, $warehouseId, $productId, $qty, $isPart, $partName) {
+                $stockQuery = WarehouseStock::lockForUpdate()
+                    ->where('branch_id', $branchId)
+                    ->where('product_id', $productId);
+
+                if ($warehouseId !== null) {
+                    $stockQuery->where('warehouse_id', $warehouseId);
+                } else {
+                    $stockQuery->whereNull('warehouse_id');
+                }
+
+                $sourceStock = $stockQuery->first();
+
+                if (!$sourceStock || (float) $sourceStock->quantity < $qty) {
+                    $prodName = Product::find($productId)?->item_name ?? "Product #{$productId}";
+                    $available = $sourceStock ? (float) $sourceStock->quantity : 0;
+                    throw new \Exception("Insufficient normal stock for {$prodName}. (Available: {$available}, Requested: {$qty})");
+                }
+
+                // 1. Deduct from normal WarehouseStock (shop or warehouse)
+                $sourceStock->quantity = (float) $sourceStock->quantity - $qty;
+                $sourceStock->save();
+
+                // 2. Deduct from branch-level overall Live Stock
+                $branchStock = Stock::lockForUpdate()
+                    ->where('product_id', $productId)
+                    ->where('branch_id', $branchId)
+                    ->first();
+                if ($branchStock) {
+                    $branchStock->qty = max(0, (float) $branchStock->qty - $qty);
+                    $branchStock->save();
+                }
+
+                // 3. Add to DamagedStock at the same branch & location (marked as manual)
+                $damagedStock = DamagedStock::firstOrCreate([
+                    'branch_id'    => $branchId,
+                    'warehouse_id' => $warehouseId,
+                    'product_id'   => $productId,
+                    'is_part'      => $isPart,
+                    'part_name'    => $partName,
+                    'source'       => 'manual',
+                ], [
+                    'quantity' => 0,
+                ]);
+
+                $damagedStock->quantity = (float) $damagedStock->quantity + $qty;
+                $damagedStock->save();
+            });
+
+            return back()->with('success', 'Damaged stock added and deducted from normal stock successfully.');
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage())->withInput();
+        }
+    }
+
+    public function updateDamaged(Request $request)
+    {
+        $request->validate([
+            'damaged_stock_id' => 'required|exists:damaged_stocks,id',
+            'quantity'         => 'required|numeric|min:0',
+            'is_part'          => 'nullable|boolean',
+            'part_name'        => 'required_if:is_part,1|nullable|string|max:255',
+        ]);
+
+        $damagedStockId = (int) $request->damaged_stock_id;
+        $newQty         = (float) $request->quantity;
+        $isPart         = (bool) $request->boolean('is_part');
+        $partName       = $isPart ? trim((string) $request->part_name) : null;
+
+        try {
+            DB::transaction(function () use ($damagedStockId, $newQty, $isPart, $partName) {
+                $damagedStock = DamagedStock::lockForUpdate()->findOrFail($damagedStockId);
+                if ($damagedStock->source !== 'manual') {
+                    throw new \Exception("Only manually added damaged stock can be edited.");
+                }
+                $oldQty       = (float) $damagedStock->quantity;
+                $diff         = $newQty - $oldQty;
+
+                if ($diff != 0) {
+                    $stockQuery = WarehouseStock::lockForUpdate()
+                        ->where('branch_id', $damagedStock->branch_id)
+                        ->where('product_id', $damagedStock->product_id);
+
+                    if ($damagedStock->warehouse_id !== null) {
+                        $stockQuery->where('warehouse_id', $damagedStock->warehouse_id);
+                    } else {
+                        $stockQuery->whereNull('warehouse_id');
+                    }
+
+                    $normalStock = $stockQuery->first();
+
+                    if ($diff > 0) {
+                        if (!$normalStock || (float) $normalStock->quantity < $diff) {
+                            $prodName  = $damagedStock->product?->item_name ?? "Product #{$damagedStock->product_id}";
+                            $available = $normalStock ? (float) $normalStock->quantity : 0;
+                            throw new \Exception("Insufficient normal stock for {$prodName}. (Available: {$available}, Additional Needed: {$diff})");
+                        }
+                        $normalStock->quantity = (float) $normalStock->quantity - $diff;
+                        $normalStock->save();
+                    } else {
+                        $restoreQty = abs($diff);
+                        if (!$normalStock) {
+                            $normalStock = WarehouseStock::create([
+                                'branch_id'    => $damagedStock->branch_id,
+                                'warehouse_id' => $damagedStock->warehouse_id,
+                                'product_id'   => $damagedStock->product_id,
+                                'quantity'     => 0,
+                            ]);
+                        }
+                        $normalStock->quantity = (float) $normalStock->quantity + $restoreQty;
+                        $normalStock->save();
+                    }
+
+                    // Sync branch-level overall Live Stock
+                    $branchStock = Stock::lockForUpdate()
+                        ->where('product_id', $damagedStock->product_id)
+                        ->where('branch_id', $damagedStock->branch_id)
+                        ->first();
+                    if ($branchStock) {
+                        $branchStock->qty = max(0, (float) $branchStock->qty - $diff);
+                        $branchStock->save();
+                    }
+                }
+
+                $damagedStock->quantity  = $newQty;
+                $damagedStock->is_part   = $isPart;
+                $damagedStock->part_name = $partName;
+                $damagedStock->save();
+            });
+
+            return back()->with('success', 'Damaged stock updated and normal stock adjusted successfully.');
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
     public function transferDamaged(Request $request)
     {
         $request->validate([

@@ -110,6 +110,10 @@ use App\Http\Controllers\ComplaintController;
             ->middleware('permission:warehouse.stock.view')->name('damaged-stock.index');
         Route::post('/damaged-stock/transfer', [App\Http\Controllers\ComplaintReplacementController::class, 'transferDamaged'])
             ->middleware('permission:stock.transfer.create')->name('damaged-stock.transfer');
+        Route::post('/damaged-stock/store', [App\Http\Controllers\ComplaintReplacementController::class, 'storeDamaged'])
+            ->middleware('permission:warehouse.stock.view')->name('damaged-stock.store');
+        Route::post('/damaged-stock/update', [App\Http\Controllers\ComplaintReplacementController::class, 'updateDamaged'])
+            ->middleware('permission:warehouse.stock.view')->name('damaged-stock.update');
         Route::get('/replacements/locations-stock', [App\Http\Controllers\ComplaintReplacementController::class, 'getProductLocationsStock'])
             ->middleware('permission:complaint.view')->name('replacements.locations-stock');
         Route::post('/replacements', [App\Http\Controllers\ComplaintReplacementController::class, 'store'])

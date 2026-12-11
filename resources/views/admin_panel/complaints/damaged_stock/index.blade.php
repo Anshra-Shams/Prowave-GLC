@@ -11,6 +11,66 @@
     .box-shop { background: linear-gradient(135deg, #e67e22, #d35400); }
     .box-wh { background: linear-gradient(135deg, #27ae60, #219d52); }
 </style>
+{{-- Edit Damaged Stock Modal --}}
+<div class="modal fade" id="editDamagedModal" tabindex="-1" role="dialog" aria-labelledby="editDamagedModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-md" role="document">
+        <div class="modal-content">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title font-weight-bold" id="editDamagedModalLabel">
+                    <i class="fas fa-edit mr-2"></i>Edit Damaged Stock
+                </h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <form method="POST" action="{{ route('complaints.damaged-stock.update') }}">
+                @csrf
+                <input type="hidden" name="damaged_stock_id" id="edit_damaged_stock_id">
+                <div class="modal-body">
+                    <div class="alert alert-info py-2 small">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        Increasing quantity deducts from normal stock; decreasing quantity restores it to normal stock.
+                    </div>
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Product</label>
+                        <input type="text" id="edit_product_name" class="form-control form-control-sm" readonly>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 form-group">
+                            <label class="font-weight-bold small">Branch</label>
+                            <input type="text" id="edit_branch_name" class="form-control form-control-sm" readonly>
+                        </div>
+                        <div class="col-md-6 form-group">
+                            <label class="font-weight-bold small">Location</label>
+                            <input type="text" id="edit_location_name" class="form-control form-control-sm" readonly>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Damaged Quantity <span class="text-danger">*</span></label>
+                        <input type="number" name="quantity" id="edit_quantity" class="form-control form-control-sm" step="0.001" min="0" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input" id="edit_is_part" name="is_part" value="1">
+                            <label class="custom-control-label small font-weight-bold" for="edit_is_part">Only a specific part is damaged</label>
+                        </div>
+                    </div>
+                    <div class="form-group" id="edit_part_wrapper" style="display: none;">
+                        <label class="font-weight-bold small">Part Name <span class="text-danger">*</span></label>
+                        <input type="text" name="part_name" id="edit_part_name" class="form-control form-control-sm" placeholder="e.g. Motor, Lid, Blade">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning btn-sm font-weight-bold">
+                        <i class="fas fa-save mr-1"></i>Update Damaged Stock
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 @endsection
 
 @section('content')
@@ -23,6 +83,11 @@
                 <i class="fas fa-dumpster text-danger mr-2"></i>Damaged Stock Management
             </h4>
             <small class="text-muted">Track defective customer returns and coordinate warehouse transfers</small>
+        </div>
+        <div>
+            <button type="button" id="openAddDamagedBtn" class="btn btn-danger btn-sm shadow-sm" data-toggle="modal" data-target="#addDamagedModal">
+                <i class="fas fa-plus-circle mr-1"></i>Add Damaged Stock
+            </button>
         </div>
     </div>
 
@@ -124,6 +189,20 @@
                             <td class="px-3 py-2 font-weight-bold text-danger">{{ (float)$stock->quantity }}</td>
                             <td class="px-3 py-2 text-muted small">{{ $stock->updated_at->format('d M Y, H:i') }}</td>
                             <td class="px-3 py-2">
+                                @if($stock->source === 'manual')
+                                <button type="button" class="btn btn-warning btn-sm py-1 px-2 edit-damaged-btn mr-1"
+                                        data-id="{{ $stock->id }}"
+                                        data-branch-id="{{ $stock->branch_id }}"
+                                        data-warehouse-id="{{ $stock->warehouse_id ?? '' }}"
+                                        data-product-id="{{ $stock->product_id }}"
+                                        data-qty="{{ (float)$stock->quantity }}"
+                                        data-is-part="{{ $stock->is_part ? '1' : '0' }}"
+                                        data-part-name="{{ $stock->part_name ?? '' }}"
+                                        data-toggle="modal"
+                                        data-target="#addDamagedModal">
+                                    <i class="fas fa-edit mr-1"></i>Edit
+                                </button>
+                                @endif
                                 @if($stock->warehouse_id === null)
                                     @can('stock.transfer.create')
                                     <button class="btn btn-danger btn-sm py-1 px-3 transfer-btn" 
@@ -138,8 +217,6 @@
                                         <i class="fas fa-exchange-alt mr-1"></i>Transfer to Warehouse
                                     </button>
                                     @endcan
-                                @else
-                                    <span class="text-muted small">-</span>
                                 @endif
                             </td>
                         </tr>
@@ -239,12 +316,227 @@
 </div>
 @endcan
 
+{{-- Add Damaged Stock Modal --}}
+<div class="modal fade" id="addDamagedModal" tabindex="-1" role="dialog" aria-labelledby="addDamagedModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-md" role="document">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title" id="addDamagedModalLabel">
+                    <i class="fas fa-plus-circle mr-2"></i>Add Damaged Stock (Deduct from Normal Stock)
+                </h5>
+                <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <form method="POST" id="damagedStockForm" action="{{ route('complaints.damaged-stock.store') }}">
+                @csrf
+                <input type="hidden" name="damaged_stock_id" id="modal_damaged_stock_id" value="">
+                <div class="modal-body">
+                    <div class="alert alert-warning py-2 small">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        Selected quantity will be deducted from normal stock and moved into Damaged Stock.
+                    </div>
+
+                    @if($isSuperAdmin)
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Branch <span class="text-danger">*</span></label>
+                        <select name="branch_id" class="form-control form-control-sm" required>
+                            <option value="">-- Select Branch --</option>
+                            @foreach($branches as $b)
+                                <option value="{{ $b->id }}">{{ $b->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
+
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Source Location <span class="text-danger">*</span></label>
+                        <select name="location_type" id="add_location_type" class="form-control form-control-sm" required>
+                            <option value="shop">Shop / Branch</option>
+                            <option value="warehouse">Warehouse</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group" id="add_warehouse_wrapper" style="display: none;">
+                        <label class="font-weight-bold small">Warehouse <span class="text-danger">*</span></label>
+                        <select name="warehouse_id" id="add_warehouse_id" class="form-control form-control-sm">
+                            <option value="">-- Select Warehouse --</option>
+                            @foreach($warehouses as $wh)
+                                <option value="{{ $wh->id }}">{{ $wh->warehouse_name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Product <span class="text-danger">*</span></label>
+                        <select name="product_id" id="add_product_id" class="form-control form-control-sm select2-modal" style="width: 100%;" required>
+                            <option value="">-- Select Product --</option>
+                            @foreach($products as $p)
+                                <option value="{{ $p->id }}">{{ $p->item_name }} ({{ $p->item_code }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Damaged Quantity <span class="text-danger">*</span></label>
+                        <input type="number" name="quantity" id="add_quantity" class="form-control form-control-sm" step="0.001" min="0.001" required placeholder="e.g. 1">
+                    </div>
+
+                    <div class="form-group mb-2">
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input" id="add_is_part" name="is_part" value="1">
+                            <label class="custom-control-label small font-weight-bold" for="add_is_part">Only a specific part is damaged</label>
+                        </div>
+                    </div>
+
+                    <div class="form-group" id="add_part_wrapper" style="display: none;">
+                        <label class="font-weight-bold small">Part Name <span class="text-danger">*</span></label>
+                        <input type="text" name="part_name" id="add_part_name" class="form-control form-control-sm" placeholder="e.g. Motor, Lid, Blade">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                    <button type="submit" id="damagedSubmitBtn" class="btn btn-danger btn-sm">
+                        <i class="fas fa-save mr-1"></i>Move to Damaged Stock
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{-- Edit Damaged Stock Modal --}}
+<div class="modal fade" id="editDamagedModal" tabindex="-1" role="dialog" aria-labelledby="editDamagedModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-md" role="document">
+        <div class="modal-content">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title font-weight-bold" id="editDamagedModalLabel">
+                    <i class="fas fa-edit mr-2"></i>Edit Damaged Stock
+                </h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <form method="POST" action="{{ route('complaints.damaged-stock.update') }}">
+                @csrf
+                <input type="hidden" name="damaged_stock_id" id="edit_damaged_stock_id">
+                <div class="modal-body">
+                    <div class="alert alert-info py-2 small">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        Increasing quantity deducts from normal stock; decreasing quantity restores it to normal stock.
+                    </div>
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Product</label>
+                        <input type="text" id="edit_product_name" class="form-control form-control-sm" readonly>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 form-group">
+                            <label class="font-weight-bold small">Branch</label>
+                            <input type="text" id="edit_branch_name" class="form-control form-control-sm" readonly>
+                        </div>
+                        <div class="col-md-6 form-group">
+                            <label class="font-weight-bold small">Location</label>
+                            <input type="text" id="edit_location_name" class="form-control form-control-sm" readonly>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Damaged Quantity <span class="text-danger">*</span></label>
+                        <input type="number" name="quantity" id="edit_quantity" class="form-control form-control-sm" step="0.001" min="0" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input" id="edit_is_part" name="is_part" value="1">
+                            <label class="custom-control-label small font-weight-bold" for="edit_is_part">Only a specific part is damaged</label>
+                        </div>
+                    </div>
+                    <div class="form-group" id="edit_part_wrapper" style="display: none;">
+                        <label class="font-weight-bold small">Part Name <span class="text-danger">*</span></label>
+                        <input type="text" name="part_name" id="edit_part_name" class="form-control form-control-sm" placeholder="e.g. Motor, Lid, Blade">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning btn-sm font-weight-bold">
+                        <i class="fas fa-save mr-1"></i>Update Damaged Stock
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 @endsection
 
 @section('js')
 <script>
 $(document).ready(function() {
     $('.select2').select2({ placeholder: '-- Search --', allowClear: true });
+    $('.select2-modal').select2({ dropdownParent: $('#addDamagedModal'), placeholder: '-- Select Product --', allowClear: true });
+
+    $('#add_location_type').on('change', function() {
+        if ($(this).val() === 'warehouse') {
+            $('#add_warehouse_wrapper').show();
+            $('#add_warehouse_id').prop('required', true);
+        } else {
+            $('#add_warehouse_wrapper').hide();
+            $('#add_warehouse_id').prop('required', false).val('');
+        }
+    });
+
+    $('#add_is_part').on('change', function() {
+        if ($(this).is(':checked')) {
+            $('#add_part_wrapper').show();
+            $('#add_part_name').prop('required', true);
+        } else {
+            $('#add_part_wrapper').hide();
+            $('#add_part_name').prop('required', false).val('');
+        }
+    });
+
+    $('#openAddDamagedBtn').on('click', function() {
+        $('#damagedStockForm').attr('action', '{{ route("complaints.damaged-stock.store") }}');
+        $('#modal_damaged_stock_id').val('');
+        $('#addDamagedModalLabel').html('<i class="fas fa-plus-circle mr-2"></i>Add Damaged Stock (Deduct from Normal Stock)');
+        $('#damagedSubmitBtn').html('<i class="fas fa-save mr-1"></i>Move to Damaged Stock');
+
+        $('select[name="branch_id"]').prop('disabled', false).val('');
+        $('#add_location_type').prop('disabled', false).val('shop').trigger('change');
+        $('#add_warehouse_id').prop('disabled', false).val('');
+        $('#add_product_id').prop('disabled', false).val('').trigger('change');
+        $('#add_quantity').val('').attr('min', '0.001');
+        $('#add_is_part').prop('checked', false).trigger('change');
+    });
+
+    $('.edit-damaged-btn').on('click', function() {
+        const warehouseId = $(this).data('warehouse-id');
+        const isPart = parseInt($(this).data('is-part')) === 1;
+
+        $('#damagedStockForm').attr('action', '{{ route("complaints.damaged-stock.update") }}');
+        $('#modal_damaged_stock_id').val($(this).data('id'));
+        $('#addDamagedModalLabel').html('<i class="fas fa-edit mr-2"></i>Edit Damaged Stock');
+        $('#damagedSubmitBtn').html('<i class="fas fa-save mr-1"></i>Update Damaged Stock');
+
+        $('select[name="branch_id"]').val($(this).data('branch-id')).prop('disabled', true);
+        $('#add_location_type').val(warehouseId ? 'warehouse' : 'shop').trigger('change').prop('disabled', true);
+        $('#add_warehouse_id').val(warehouseId).prop('disabled', true);
+        $('#add_product_id').val($(this).data('product-id')).trigger('change').prop('disabled', true);
+        $('#add_quantity').val($(this).data('qty')).attr('min', '0');
+
+        $('#add_is_part').prop('checked', isPart).trigger('change');
+        if (isPart) {
+            $('#add_part_name').val($(this).data('part-name'));
+        }
+    });
+
+    $('#edit_is_part').on('change', function() {
+        if ($(this).is(':checked')) {
+            $('#edit_part_wrapper').show();
+            $('#edit_part_name').prop('required', true);
+        } else {
+            $('#edit_part_wrapper').hide();
+            $('#edit_part_name').prop('required', false).val('');
+        }
+    });
 
     // Handle Transfer button click to fill modal details
     $('.transfer-btn').on('click', function() {
@@ -285,4 +577,64 @@ $(document).ready(function() {
     });
 });
 </script>
+{{-- Edit Damaged Stock Modal --}}
+<div class="modal fade" id="editDamagedModal" tabindex="-1" role="dialog" aria-labelledby="editDamagedModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-md" role="document">
+        <div class="modal-content">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title font-weight-bold" id="editDamagedModalLabel">
+                    <i class="fas fa-edit mr-2"></i>Edit Damaged Stock
+                </h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <form method="POST" action="{{ route('complaints.damaged-stock.update') }}">
+                @csrf
+                <input type="hidden" name="damaged_stock_id" id="edit_damaged_stock_id">
+                <div class="modal-body">
+                    <div class="alert alert-info py-2 small">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        Increasing quantity deducts from normal stock; decreasing quantity restores it to normal stock.
+                    </div>
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Product</label>
+                        <input type="text" id="edit_product_name" class="form-control form-control-sm" readonly>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 form-group">
+                            <label class="font-weight-bold small">Branch</label>
+                            <input type="text" id="edit_branch_name" class="form-control form-control-sm" readonly>
+                        </div>
+                        <div class="col-md-6 form-group">
+                            <label class="font-weight-bold small">Location</label>
+                            <input type="text" id="edit_location_name" class="form-control form-control-sm" readonly>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="font-weight-bold small">Damaged Quantity <span class="text-danger">*</span></label>
+                        <input type="number" name="quantity" id="edit_quantity" class="form-control form-control-sm" step="0.001" min="0" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input" id="edit_is_part" name="is_part" value="1">
+                            <label class="custom-control-label small font-weight-bold" for="edit_is_part">Only a specific part is damaged</label>
+                        </div>
+                    </div>
+                    <div class="form-group" id="edit_part_wrapper" style="display: none;">
+                        <label class="font-weight-bold small">Part Name <span class="text-danger">*</span></label>
+                        <input type="text" name="part_name" id="edit_part_name" class="form-control form-control-sm" placeholder="e.g. Motor, Lid, Blade">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning btn-sm font-weight-bold">
+                        <i class="fas fa-save mr-1"></i>Update Damaged Stock
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 @endsection
