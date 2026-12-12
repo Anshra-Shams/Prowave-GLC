@@ -1236,6 +1236,7 @@ class PurchaseController extends Controller
     {
         $purchase = Purchase::with(['items.product.unit', 'branch'])->findOrFail($id);
         $Vendor = Vendor::where('branch_id', $purchase->branch_id)->get();
+        $Customer = Customer::where('branch_id', $purchase->branch_id)->orderBy('customer_name')->get();
         
         // ✅ Check if user is super admin
         $isSuperAdmin = Auth::user() && Auth::user()->hasRole('super admin');
@@ -1355,7 +1356,7 @@ class PurchaseController extends Controller
         $brands = \App\Models\Brand::all();
 
         $users = \App\Models\User::orderBy('name')->get();
-        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Warehouse', 'Branch', 'vendorRemaining', 'isSuperAdmin', 'bankAccounts', 'prefilledPayments', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users'));
+        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Customer', 'Warehouse', 'Branch', 'vendorRemaining', 'isSuperAdmin', 'bankAccounts', 'prefilledPayments', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users'));
     }
 
 
