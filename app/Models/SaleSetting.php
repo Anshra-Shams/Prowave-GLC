@@ -16,6 +16,7 @@ class SaleSetting extends Model
         'show_watt',
         'warehouse_mode',
         'receipt_voucher_mode',
+        'customer_ledger_balance_mode',
         'invoice_logo',
         'invoice_company_name',
         'invoice_tagline',

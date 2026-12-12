@@ -530,6 +530,7 @@ tr.r-grand .b-cr { color:#4ade80 !important; font-weight:800; }
 </style>
 
 <script>
+var ledgerBalanceMode = @json($ledgerBalanceMode ?? 'invoice_wise');
 
     /* ═══════════════════════════════════════════════════
      * INITIALIZE SELECT2 (Safely waiting for jQuery to load)
@@ -1020,6 +1021,9 @@ tr.r-grand .b-cr { color:#4ade80 !important; font-weight:800; }
                         bodyHtml += td(header.balance !== null && header.balance !== undefined ? balHtml(header.balance) : '', 'right');
                         bodyHtml += '</tr>';
                     } else {
+                        var runningItemBal = (header.balance !== null && header.balance !== undefined)
+                            ? (n(header.balance) - debit)
+                            : 0;
                         $.each(items, function(idx, item) {
                             var itemQty       = n(item.qty);
                             var itemRemaining = n(item.remaining_qty);
@@ -1031,6 +1035,7 @@ tr.r-grand .b-cr { color:#4ade80 !important; font-weight:800; }
                             if (itemAmt === 0 && itemQty > 0 && itemRate > 0) {
                                 itemAmt = itemQty * itemRate;
                             }
+                            runningItemBal += itemAmt;
                             grandQty += itemQty;
 
                             var displayName = (item.item_name_urdu && item.item_name_urdu.trim() !== '') ? item.item_name_urdu : (item.item_name || 'Item');
@@ -1095,7 +1100,8 @@ tr.r-grand .b-cr { color:#4ade80 !important; font-weight:800; }
                                 bodyHtml += td(qtyCellHtml, 'right');
                                 bodyHtml += td(itemAmt > 0 ? '<strong style="color:#c62828;">' + fmt(itemAmt) + '</strong>' : (debit > 0 ? '<strong style="color:#c62828;">' + fmt(debit) + '</strong>' : ''), 'right');
                                 bodyHtml += td('', 'right');
-                                bodyHtml += td(header.balance !== null && header.balance !== undefined ? balHtml(header.balance) : '', 'right');
+                                var firstRowBal = (ledgerBalanceMode === 'product_wise') ? runningItemBal : header.balance;
+                                bodyHtml += td(firstRowBal !== null && firstRowBal !== undefined ? balHtml(firstRowBal) : '', 'right');
                             } else {
                                 bodyHtml += td('', 'center');
                                 bodyHtml += td('', 'center');
@@ -1108,7 +1114,7 @@ tr.r-grand .b-cr { color:#4ade80 !important; font-weight:800; }
                                 bodyHtml += td(qtyCellHtml, 'right');
                                 bodyHtml += td(itemAmt > 0 ? '<strong style="color:#c62828;">' + fmt(itemAmt) + '</strong>' : '', 'right');
                                 bodyHtml += td('', 'right');
-                                bodyHtml += td('', 'right');
+                                bodyHtml += td(ledgerBalanceMode === 'product_wise' ? balHtml(runningItemBal) : '', 'right');
                             }
                             bodyHtml += '</tr>';
                         });

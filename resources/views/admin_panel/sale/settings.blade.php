@@ -377,6 +377,48 @@
                     </div>
                 </div>
 
+                {{-- CARD 2.6: CUSTOMER GENERAL LEDGER BALANCE MODE --}}
+                <div class="card border-0 rounded-4 shadow-sm mb-4">
+                    <div class="card-header bg-white py-3 px-4 border-bottom">
+                        <h5 class="fw-bold mb-0 text-dark d-flex align-items-center gap-2">
+                            <i class="fas fa-book-open text-info"></i> Customer General Ledger Balance Mode
+                        </h5>
+                        <p class="text-muted small mb-0 mt-1">Select how the running Balance column is displayed for multi-item sale invoices in Customer General Ledger.</p>
+                    </div>
+
+                    <div class="card-body p-4">
+                        <div class="row g-3">
+                            {{-- OPTION 1: INVOICE WISE (DEFAULT) --}}
+                            <div class="col-md-6">
+                                <label class="mode-card p-3 rounded-3 border d-block cursor-pointer position-relative h-100 {{ ($settings->customer_ledger_balance_mode ?? 'invoice_wise') === 'invoice_wise' ? 'active-mode' : '' }}" for="mode_cl_invoice">
+                                    <div class="d-flex align-items-center gap-2 mb-2">
+                                        <input class="form-check-input mt-0 mode-radio" type="radio" name="customer_ledger_balance_mode" id="mode_cl_invoice" value="invoice_wise" {{ ($settings->customer_ledger_balance_mode ?? 'invoice_wise') === 'invoice_wise' ? 'checked' : '' }}>
+                                        <span class="fs-5 text-primary"><i class="fas fa-file-invoice"></i></span>
+                                        <h6 class="fw-bold mb-0 text-dark">Invoice-wise Balance (Default)</h6>
+                                    </div>
+                                    <p class="small text-muted mb-0 ps-4">
+                                        Bill ka total balance sirf pehli row par show hota hai aur baqi product rows par blank (<strong>&mdash;</strong>) rehta hai.
+                                    </p>
+                                </label>
+                            </div>
+
+                            {{-- OPTION 2: PRODUCT WISE RUNNING BALANCE --}}
+                            <div class="col-md-6">
+                                <label class="mode-card p-3 rounded-3 border d-block cursor-pointer position-relative h-100 {{ ($settings->customer_ledger_balance_mode ?? 'invoice_wise') === 'product_wise' ? 'active-mode' : '' }}" for="mode_cl_product">
+                                    <div class="d-flex align-items-center gap-2 mb-2">
+                                        <input class="form-check-input mt-0 mode-radio" type="radio" name="customer_ledger_balance_mode" id="mode_cl_product" value="product_wise" {{ ($settings->customer_ledger_balance_mode ?? 'invoice_wise') === 'product_wise' ? 'checked' : '' }}>
+                                        <span class="fs-5 text-success"><i class="fas fa-list-ol"></i></span>
+                                        <h6 class="fw-bold mb-0 text-dark">Product-wise Running Balance</h6>
+                                    </div>
+                                    <p class="small text-muted mb-0 ps-4">
+                                        Har product row par uski amount add hokar running balance update hota hai (blank nahi rehta).
+                                    </p>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 {{-- CARD 3: A4 INVOICE PRINT & DESIGN CUSTOMIZATION --}}
                 <div class="card border-0 rounded-4 shadow-sm mb-4">
                     <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -697,7 +739,7 @@
         }
 
             // Radio button active-mode toggle
-        document.querySelectorAll('input[name="purchase_party_source"], input[name="warehouse_mode"], input[name="receipt_voucher_mode"]').forEach(radio => {
+        document.querySelectorAll('input[name="purchase_party_source"], input[name="warehouse_mode"], input[name="receipt_voucher_mode"], input[name="customer_ledger_balance_mode"]').forEach(radio => {
             radio.addEventListener('change', function() {
                 const name = this.getAttribute('name');
                 document.querySelectorAll('input[name="' + name + '"]').forEach(r => {

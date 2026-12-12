@@ -237,8 +237,9 @@ class ReportingController extends Controller
 
         $startDate = date('Y-m-01');
         $endDate   = date('Y-m-d');
+        $ledgerBalanceMode = \App\Models\SaleSetting::getSettings()->customer_ledger_balance_mode ?? 'invoice_wise';
 
-        return view('admin_panel.reporting.customer_leger_new', compact('branches', 'customers', 'startDate', 'endDate'));
+        return view('admin_panel.reporting.customer_leger_new', compact('branches', 'customers', 'startDate', 'endDate', 'ledgerBalanceMode'));
     }
 
     /* ═══════════════════════════════════════════════════════════════════════

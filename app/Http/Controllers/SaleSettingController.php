@@ -34,6 +34,7 @@ class SaleSettingController extends Controller
             'show_today_all_buttons' => $request->has('show_today_all_buttons'),
             'warehouse_mode' => $request->input('warehouse_mode', 'global') === 'product_wise' ? 'product_wise' : 'global',
             'receipt_voucher_mode' => in_array($request->input('receipt_voucher_mode'), ['standard', 'single_table']) ? $request->input('receipt_voucher_mode') : 'standard',
+            'customer_ledger_balance_mode' => in_array($request->input('customer_ledger_balance_mode'), ['invoice_wise', 'product_wise']) ? $request->input('customer_ledger_balance_mode') : 'invoice_wise',
         ];
 
         // Invoice customization settings
