@@ -1323,6 +1323,24 @@ class PurchaseController extends Controller
                 : (float)($v->opening_balance ?? 0);
         });
 
+        // ✅ OPTIMIZED: Fetch only latest customer ledger closing_balance using single subquery
+        $customerIds = $Customer->pluck('id')->filter()->toArray();
+        $latestCustomerBalances = [];
+        if (!empty($customerIds)) {
+            $latestCustomerBalances = \App\Models\CustomerLedger::whereIn('id', function ($sub) use ($customerIds) {
+                $sub->selectRaw('MAX(id)')
+                    ->from('customer_ledgers')
+                    ->whereIn('customer_id', $customerIds)
+                    ->groupBy('customer_id');
+            })->pluck('closing_balance', 'customer_id');
+        }
+
+        $Customer->each(function ($c) use ($latestCustomerBalances) {
+            $c->closing_balance = isset($latestCustomerBalances[$c->id])
+                ? (float)$latestCustomerBalances[$c->id]
+                : (float)($c->opening_balance ?? 0);
+        });
+
         $branches = Branch::with('warehouses')->get();
         $allWarehouses = Warehouse::all();
 
@@ -2217,6 +2235,7 @@ class PurchaseController extends Controller
 
         // ✅ Super admin gets all vendors; regular user gets their branch vendors
         $Vendor = $isSuperAdmin ? Vendor::orderBy('name')->get() : Vendor::where('branch_id', $currentBranch)->orderBy('name')->get();
+        $Customer = $isSuperAdmin ? Customer::orderBy('customer_name')->get() : Customer::where('branch_id', $currentBranch)->orderBy('customer_name')->get();
         $Branch = Branch::all();
         // ✅ OPTIMIZED: Fetch products with only needed columns for view
         $Products = Product::with(['unit:id,name', 'variants'])
@@ -2287,6 +2306,24 @@ class PurchaseController extends Controller
                 : (float)($v->opening_balance ?? 0);
         });
 
+        // ✅ OPTIMIZED: Fetch only latest customer ledger closing_balance using single subquery
+        $customerIds = $Customer->pluck('id')->filter()->toArray();
+        $latestCustomerBalances = [];
+        if (!empty($customerIds)) {
+            $latestCustomerBalances = \App\Models\CustomerLedger::whereIn('id', function ($sub) use ($customerIds) {
+                $sub->selectRaw('MAX(id)')
+                    ->from('customer_ledgers')
+                    ->whereIn('customer_id', $customerIds)
+                    ->groupBy('customer_id');
+            })->pluck('closing_balance', 'customer_id');
+        }
+
+        $Customer->each(function ($c) use ($latestCustomerBalances) {
+            $c->closing_balance = isset($latestCustomerBalances[$c->id])
+                ? (float)$latestCustomerBalances[$c->id]
+                : (float)($c->opening_balance ?? 0);
+        });
+
         $branches = Branch::with('warehouses')->get();
         $allWarehouses = Warehouse::all();
 
@@ -2319,7 +2356,7 @@ class PurchaseController extends Controller
         $brands = \App\Models\Brand::all();
 
         $users = \App\Models\User::orderBy('name')->get();
-        return view('admin_panel.purchase.add_local_purchase', compact('Vendor', 'Warehouse', 'Branch', 'nextInvoice', 'bankAccounts', 'isSuperAdmin', 'currentBranch', 'Products', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users'));
+        return view('admin_panel.purchase.add_local_purchase', compact('Vendor', 'Customer', 'Warehouse', 'Branch', 'nextInvoice', 'bankAccounts', 'isSuperAdmin', 'currentBranch', 'Products', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users'));
     }
 
     /**
