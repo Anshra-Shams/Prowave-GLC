@@ -873,6 +873,9 @@
                                         <th class="col-stock" style="width: 55px;">STOCK</th>
                                         <th class="col-qty" style="width: 75px;">QTY</th>
                                         <th class="col-pieces" style="width: 70px;">PACKING / UNIT</th>
+                                        @if(isset($saleSettings) && $saleSettings->show_purchase_watt)
+                                            <th class="col-watt" style="width: 75px;">WATT</th>
+                                        @endif
                                         <th class="col-price-p" style="width: 85px;">COST PRICE</th>
                                         <th class="col-disc" style="width: 85px;">DISCOUNT</th>
                                         <th class="col-amount" style="width: 95px;">AMOUNT</th>
@@ -962,6 +965,16 @@
                                             <input type="text" class="form-control unit-display text-center input-readonly" readonly tabindex="-1" value="Piece" style="font-size: 0.75rem;">
                                             <div class="packing-preview-badge small text-success fw-bold" style="display:none; font-size:10.5px; line-height:1.2; margin-top:3px;"></div>
                                         </td>
+
+                                        @if(isset($saleSettings) && $saleSettings->show_purchase_watt)
+                                            <td class="col-watt">
+                                                <input type="number" step="any" name="watt[]" class="form-control item-watt text-center fw-bold" value="0" min="0" placeholder="0" style="font-size: 0.85rem;">
+                                            </td>
+                                        @else
+                                            <td class="d-none">
+                                                <input type="hidden" name="watt[]" class="item-watt" value="0">
+                                            </td>
+                                        @endif
 
                                         <td class="col-price-p">
                                             <input type="number" step="0.01" min="0" name="price[]" class="form-control price-input text-end fw-bold" value="0.00" required placeholder="0.00" style="font-size: 0.85rem;">
@@ -1707,6 +1720,7 @@ $(document).ready(function() {
         var newRow = $('.item-row:first').clone();
         newRow.find('input').val('');
         newRow.find('.qty-input').val('1');
+        newRow.find('.item-watt').val('0');
         newRow.find('.price-input').val('0.00');
         newRow.find('.disc-input-visual').val('0');
         newRow.find('.disc-input-hidden').val('0');
@@ -1824,6 +1838,7 @@ $(document).ready(function() {
         $('.item-row').each(function() {
             var rawQty = $(this).find('.qty-input').val();
             var qty = parseFloat(rawQty) || 0;
+            var watt = {{ (isset($saleSettings) && $saleSettings->show_purchase_watt) ? 'true' : 'false' }} ? (parseFloat($(this).find('.item-watt').val()) || 0) : 0;
             var price = parseFloat($(this).find('.price-input').val()) || 0;
             var discVal = parseFloat($(this).find('.disc-input-visual').val()) || 0;
             var discType = $(this).find('.disc-type-input').val() || 'amount';
@@ -1838,6 +1853,9 @@ $(document).ready(function() {
                 grossLine = totalPieces * piecePrice;
             } else {
                 grossLine = qty * price;
+            }
+            if (watt > 0) {
+                grossLine = grossLine * watt;
             }
 
             var discAmt = 0;
@@ -1875,7 +1893,7 @@ $(document).ready(function() {
         calcPayments();
     }
 
-    $(document).on('input', '.qty-input, .price-input, .disc-input-visual, #overallDiscount', recalc);
+    $(document).on('input', '.qty-input, .item-watt, .price-input, .disc-input-visual, #overallDiscount', recalc);
 
     // Payment Toggles
     $('#badgeLater').click(function() {

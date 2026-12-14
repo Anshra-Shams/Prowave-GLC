@@ -139,6 +139,29 @@
                                 </div>
                             </div>
 
+                            {{-- 5. Purchase Watt Column --}}
+                            <div class="p-3 rounded-3 border bg-light-subtle d-flex align-items-center justify-content-between flex-wrap gap-3 hover-shadow transition-all">
+                                <div class="d-flex align-items-start gap-3">
+                                    <div class="bg-info-subtle text-info p-3 rounded-3 fs-4">
+                                        <i class="fas fa-bolt"></i>
+                                    </div>
+                                    <div>
+                                        <h6 class="fw-bold mb-1 text-dark">5. Purchase Watt (Local Purchase Page)</h6>
+                                        <p class="text-muted small mb-0">
+                                            Enable or disable the <strong>WATT</strong> column on the Local Purchase page (<code>/add/LocalPurchase</code>). When enabled, calculation supports solar rate (<em>Watt &times; Price &times; Qty</em>).
+                                        </p>
+                                    </div>
+                                </div>
+                                <div class="form-check form-switch form-switch-md">
+                                    <input class="form-check-input style-switch" type="checkbox" name="show_purchase_watt" id="show_purchase_watt" {{ $settings->show_purchase_watt ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold" for="show_purchase_watt">
+                                        <span class="badge {{ $settings->show_purchase_watt ? 'bg-info text-dark' : 'bg-secondary' }}" id="badge_purchase_watt">
+                                            {{ $settings->show_purchase_watt ? 'Show Watt' : 'Hidden' }}
+                                        </span>
+                                    </label>
+                                </div>
+                            </div>
+
                         </div>
                     </div>
                 </div>
@@ -691,6 +714,15 @@
             badgeWatt.className = this.checked ? 'badge bg-info text-dark' : 'badge bg-secondary';
             badgeWatt.textContent = this.checked ? 'Show Watt' : 'Hidden';
         });
+
+        const purchaseWattSwitch = document.getElementById('show_purchase_watt');
+        const badgePurchaseWatt = document.getElementById('badge_purchase_watt');
+        if (purchaseWattSwitch && badgePurchaseWatt) {
+            purchaseWattSwitch.addEventListener('change', function() {
+                badgePurchaseWatt.className = this.checked ? 'badge bg-info text-dark' : 'badge bg-secondary';
+                badgePurchaseWatt.textContent = this.checked ? 'Show Watt' : 'Hidden';
+            });
+        }
 
         const recvAccSwitch = document.getElementById('show_received_account');
         const badgeRecvAcc = document.getElementById('badge_recv_account');

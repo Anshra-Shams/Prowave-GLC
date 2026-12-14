@@ -11,6 +11,7 @@ class PurchaseItem extends Model
     protected $casts = [
         'price'         => 'decimal:2',
         'item_discount' => 'decimal:2',
+        'watt'          => 'decimal:2',
         'line_total'    => 'decimal:2',
     ];
 

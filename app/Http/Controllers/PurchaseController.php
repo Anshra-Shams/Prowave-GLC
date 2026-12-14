@@ -502,7 +502,12 @@ class PurchaseController extends Controller
                     $prod = Product::find($pid);
                     $ipp = (float)($prod?->piece_per_pack ?? 1);
                 }
-                $lineTotal = \App\Models\Product::calculateCartonLineTotal($qtys[$i] ?? $qty, $price, $ipp) - $disc;
+                $itemWatt = (float)($request->input('watt')[$i] ?? 0);
+                $gross = \App\Models\Product::calculateCartonLineTotal($qtys[$i] ?? $qty, $price, $ipp);
+                if ($itemWatt > 0) {
+                    $gross = $gross * $itemWatt;
+                }
+                $lineTotal = $gross - $disc;
                 
                 // ✅ ERP STANDARD: Per-line warehouse assignment
                 // Use line warehouse if specified, otherwise use purchase header warehouse
@@ -536,6 +541,7 @@ class PurchaseController extends Controller
                     'price'         => $price,
                     'item_discount' => $disc,
                     'qty'           => $qty,
+                    'watt'          => $itemWatt,
                     'line_total'    => $lineTotal,
                     // ✅ Store Packing Details
                     'packing_type'  => $packingTypes[$i] ?? null,
@@ -1356,7 +1362,8 @@ class PurchaseController extends Controller
         $brands = \App\Models\Brand::all();
 
         $users = \App\Models\User::orderBy('name')->get();
-        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Customer', 'Warehouse', 'Branch', 'vendorRemaining', 'isSuperAdmin', 'bankAccounts', 'prefilledPayments', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users'));
+        $saleSettings = \App\Models\SaleSetting::getSettings();
+        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Customer', 'Warehouse', 'Branch', 'vendorRemaining', 'isSuperAdmin', 'bankAccounts', 'prefilledPayments', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users', 'saleSettings'));
     }
 
 
@@ -1544,7 +1551,12 @@ class PurchaseController extends Controller
                         $newProd = Product::find($pid);
                         $newIpp = (float)($newProd?->piece_per_pack ?? 1);
                     }
-                    $lineTotal = \App\Models\Product::calculateCartonLineTotal($qtys[$i] ?? $qty, $price, $newIpp) - $disc;
+                    $itemWatt = (float)($request->input('watt')[$i] ?? 0);
+                    $gross = \App\Models\Product::calculateCartonLineTotal($qtys[$i] ?? $qty, $price, $newIpp);
+                    if ($itemWatt > 0) {
+                        $gross = $gross * $itemWatt;
+                    }
+                    $lineTotal = $gross - $disc;
                     
                     // ✅ ERP STANDARD: Per-line warehouse assignment
                     $lineWarehouse = (int)($lineWarehouseIds[$i] ?? 0);
@@ -1560,6 +1572,7 @@ class PurchaseController extends Controller
                         'price'         => $price,
                         'item_discount' => $disc,
                         'qty'           => $qty,
+                        'watt'          => $itemWatt,
                         'line_total'    => $lineTotal,
                         // Store Packing Details
                         'packing_type'  => $packingTypes[$i] ?? null,
@@ -2357,7 +2370,8 @@ class PurchaseController extends Controller
         $brands = \App\Models\Brand::all();
 
         $users = \App\Models\User::orderBy('name')->get();
-        return view('admin_panel.purchase.add_local_purchase', compact('Vendor', 'Customer', 'Warehouse', 'Branch', 'nextInvoice', 'bankAccounts', 'isSuperAdmin', 'currentBranch', 'Products', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users'));
+        $saleSettings = \App\Models\SaleSetting::getSettings();
+        return view('admin_panel.purchase.add_local_purchase', compact('Vendor', 'Customer', 'Warehouse', 'Branch', 'nextInvoice', 'bankAccounts', 'isSuperAdmin', 'currentBranch', 'Products', 'branches', 'allWarehouses', 'warehouseStocks', 'categories', 'brands', 'users', 'saleSettings'));
     }
 
     /**
