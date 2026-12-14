@@ -1578,6 +1578,22 @@ $(document).ready(function() {
         $row.find('.price-input').val(parseFloat(price).toFixed(2));
         $row.find('.unit-input').val(unit);
         $row.find('.unit-display').val(unit);
+
+        @if(isset($saleSettings) && $saleSettings->show_purchase_watt)
+        var pName = opt.text() || '';
+        var detectedWatt = 0;
+        var wMatch = pName.match(/\b(\d{3,4})\s*(?:watts?|w)\b/i);
+        if (wMatch) {
+            detectedWatt = parseFloat(wMatch[1]);
+        } else {
+            var wMatch2 = pName.match(/\b(645|585|590|575|580|550|540|530|700|650)\b/i);
+            if (wMatch2) {
+                detectedWatt = parseFloat(wMatch2[1]);
+            }
+        }
+        $row.find('.item-watt').val(detectedWatt > 0 ? detectedWatt : 0);
+        @endif
+
         updateRowStock($row);
         updatePackingInfo($row);
         recalc();
