@@ -380,7 +380,7 @@ class ReportingController extends Controller
             + (float)$priorJvDebits 
             - (float)$priorReturns 
             - (float)$priorReceipts 
-            - (float)$priorPayments 
+            + (float)$priorPayments 
             - (float)$priorJvCredits
             - (float)$priorCustPurchases;
     }
@@ -473,7 +473,7 @@ class ReportingController extends Controller
             ->where('created_at', '<', $saleCreatedAt);
         \App\Services\VoucherService::scopePartyQuery($sameDayPaymentsQ, $customerId, 'party_id');
         foreach ($sameDayPaymentsQ->get() as $pv) {
-            $balance -= (float) \App\Services\VoucherService::getPartyAmount($pv, $customerId, 'customer');
+            $balance += (float) \App\Services\VoucherService::getPartyAmount($pv, $customerId, 'customer');
         }
 
         // 6. Same-day earlier Journal Vouchers (Debit / Credit)
@@ -497,7 +497,18 @@ class ReportingController extends Controller
             ->where('created_at', '<', $saleCreatedAt)
             ->sum('amount');
 
-        return $balance + $sameDayJvDebits - $sameDayJvCredits;
+        // 7. Same-day earlier Customer Purchases (Credit - contra purchases from customer reduce receivable)
+        $sameDayCustPurchases = 0.0;
+        if (\Illuminate\Support\Facades\Schema::hasColumn('purchases', 'customer_id')) {
+            $sameDayCustPurchases = (float) DB::table('purchases')
+                ->where('customer_id', $customerId)
+                ->whereNull('deleted_at')
+                ->whereDate('created_at', $saleDateStr)
+                ->where('created_at', '<', $saleCreatedAt)
+                ->sum(DB::raw('COALESCE(net_amount, 0)'));
+        }
+
+        return $balance + $sameDayJvDebits - $sameDayJvCredits - $sameDayCustPurchases;
     }
 
     /**
@@ -1089,7 +1100,8 @@ class ReportingController extends Controller
                     'account'      => $resolved['account'],
                     'description'  => strtoupper($desc),
                     'txn_date'     => $pv->receipt_date,
-                    'credit'       => $creditAmt,
+                    'debit'        => $creditAmt,
+                    'credit'       => 0,
                     'is_bank'      => $resolved['is_bank'],
                 ],
             ];
@@ -1335,8 +1347,8 @@ class ReportingController extends Controller
                     'item_name'    => $d['account'],
                     'qty'          => null,
                     'rate'         => null,
-                    'debit'        => 0,
-                    'credit'       => $credit,
+                    'debit'        => $debit,
+                    'credit'       => 0,
                     'balance'      => $runningBalance,
                 ];
 
@@ -1358,15 +1370,15 @@ class ReportingController extends Controller
                     'item_name'    => 'CONTRA PURCHASE',
                     'qty'          => null,
                     'rate'         => null,
-                    'debit'        => 0,
-                    'credit'       => $credit,
+                    'debit'        => $debit,
+                    'credit'       => 0,
                     'balance'      => $runningBalance,
                 ];
 
             } elseif ($type === 'payment_voucher') {
-                $credit          = $d['credit'];
-                $runningBalance -= $credit;
-                $totalCredit    += $credit;
+                $debit           = $d['debit'];
+                $runningBalance += $debit;
+                $totalDebit     += $debit;
 
                 $isBank = $d['is_bank'] ?? false;
                 $prefix = $isBank ? 'BP' : 'CP';
@@ -1386,8 +1398,8 @@ class ReportingController extends Controller
                     'item_name'    => $d['account'],
                     'qty'          => null,
                     'rate'         => null,
-                    'debit'        => 0,
-                    'credit'       => $credit,
+                    'debit'        => $debit,
+                    'credit'       => 0,
                     'balance'      => $runningBalance,
                 ];
 
@@ -1432,8 +1444,8 @@ class ReportingController extends Controller
                     'item_name'    => $d['account'] ?? 'JV Adjustment',
                     'qty'          => null,
                     'rate'         => null,
-                    'debit'        => 0,
-                    'credit'       => $credit,
+                    'debit'        => $debit,
+                    'credit'       => 0,
                     'balance'      => $runningBalance,
                 ];
 
