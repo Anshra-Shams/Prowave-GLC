@@ -484,6 +484,7 @@ tr.r-grand .b-cr { color:#4ade80 !important; font-weight:800; }
 
     /* Hide navigation, filters, buttons, KPI cards, and reference print container */
     .header-navbar, .sidebar, .sidebar-wrapper, .app-header, .main-header,
+    .rt_nav_header, .horizontal-layout, nav, header, footer,
     .footer, form, button, .btn, .btn-group, .modal, .modal-backdrop,
     .rpt-header-bar, #kpiSummaryCards, .nav, .navbar, .topbar, #loader,
     #currentViewBadge, #referencePrintContainer {
