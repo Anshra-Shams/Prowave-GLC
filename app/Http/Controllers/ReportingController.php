@@ -1347,8 +1347,8 @@ class ReportingController extends Controller
                     'item_name'    => $d['account'],
                     'qty'          => null,
                     'rate'         => null,
-                    'debit'        => $debit,
-                    'credit'       => 0,
+                    'debit'        => 0,
+                    'credit'       => $credit,
                     'balance'      => $runningBalance,
                 ];
 
@@ -1370,8 +1370,8 @@ class ReportingController extends Controller
                     'item_name'    => 'CONTRA PURCHASE',
                     'qty'          => null,
                     'rate'         => null,
-                    'debit'        => $debit,
-                    'credit'       => 0,
+                    'debit'        => 0,
+                    'credit'       => $credit,
                     'balance'      => $runningBalance,
                 ];
 
