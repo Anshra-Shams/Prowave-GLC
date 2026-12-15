@@ -259,6 +259,8 @@
                     </div>
                 </div>
 
+                <div id="printLedgerTitle" class="d-none">Customer Ledger</div>
+
                 {{-- 3. Customer Summary Card --}}
                 <div class="card shadow-sm mb-3 border-0" style="border-radius: 9px; border: 1.5px solid #cbd5e1 !important; background: #ffffff;">
                     <div class="card-body p-3">
@@ -331,9 +333,9 @@
                                     <th class="text-center" style="width: 70px;">Date</th>
                                     <th class="text-center" style="width: 70px;">Ref</th>
                                     <th>Details (تفصیل)</th>
-                                    <th class="text-right" style="width: 70px; background: #1e3a5f !important;" title="Rate per watt (ریٹ)">Rate (ریٹ)</th>
-                                    <th class="text-right" style="width: 85px; background: #0f2b48 !important;" title="Unit Price per panel (قیمت)">Price (قیمت)</th>
-                                    <th class="text-right" style="width: 65px; background: #064e3b !important;" title="Delivered Quantity (دیے کتنے)">Qty (دیے)</th>
+                                    <th class="text-right" style="width: 70px; background: #1e3a5f;" title="Rate per watt (ریٹ)">Rate (ریٹ)</th>
+                                    <th class="text-right" style="width: 85px; background: #0f2b48;" title="Unit Price per panel (قیمت)">Price (قیمت)</th>
+                                    <th class="text-right" style="width: 65px; background: #064e3b;" title="Delivered Quantity (دیے کتنے)">Qty (دیے)</th>
                                     <th class="text-right" style="width: 90px;">Debit (ڈیبٹ)</th>
                                     <th class="text-right" style="width: 90px;">Credit (وصولی)</th>
                                     <th class="text-right" style="width: 100px;">Balance (بقیہ)</th>
@@ -409,7 +411,7 @@
 /* Row colors */
 tr.r-open    td { background:#f0f9ff !important; color:#0369a1 !important; font-weight:700; border-color:#bae6fd !important; }
 tr.r-sale    td { background:#ffffff !important; color:#1e293b !important; font-weight:700; border-color:#e2e8f0 !important; }
-tr.r-item    td { background:#ffffff !important; color:#334155 !important; font-size:12px; border-color:#f1f5f9 !important; }
+tr.r-item    td { background:#ffffff !important; color:#334155 !important; font-size:12px; border-color:#f1f5f9; }
 tr.r-receipt td { background:#f0fdf4 !important; color:#166534 !important; font-weight:600; border-color:#bbf7d0 !important; }
 tr.r-pv      td { background:#faf5ff !important; color:#6b21a8 !important; border-color:#e9d5ff !important; }
 tr.r-return  td { background:#fff1f2 !important; color:#9f1239 !important; border-color:#fecdd3 !important; }
@@ -480,50 +482,205 @@ tr.r-grand .b-cr { color:#4ade80 !important; font-weight:800; }
         print-color-adjust: exact !important;
     }
 
-    /* Completely hide everything else on the page */
+    /* Hide navigation, filters, buttons, KPI cards, and reference print container */
     .header-navbar, .sidebar, .sidebar-wrapper, .app-header, .main-header,
-    .footer, .card, form, button, .btn, .btn-group, .modal, .modal-backdrop,
-    .rpt-header-bar, #kpiSummaryCards, .nav, .navbar, .topbar, #ledgerBox, #loader {
+    .footer, form, button, .btn, .btn-group, .modal, .modal-backdrop,
+    .rpt-header-bar, #kpiSummaryCards, .nav, .navbar, .topbar, #loader,
+    #currentViewBadge, #referencePrintContainer {
         display: none !important;
         visibility: hidden !important;
     }
 
-    body * {
-        visibility: hidden !important;
+    body, html {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }
 
-    #referencePrintContainer,
-    #referencePrintContainer * {
-        visibility: visible !important;
+    .main-content, .page-content, .container-fluid, .card, .card-body {
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        background: #ffffff !important;
     }
 
-    #referencePrintContainer {
+    #ledgerBox {
         display: block !important;
-        position: absolute !important;
-        left: 0 !important;
-        top: 0 !important;
+        visibility: visible !important;
         width: 100% !important;
         margin: 0 !important;
         padding: 0 !important;
+    }
+
+    #printLedgerTitle {
+        display: block !important;
+        visibility: visible !important;
+        text-align: center !important;
+        font-family: 'Segoe UI', Arial, Helvetica, sans-serif !important;
+        font-size: 20px !important;
+        font-weight: 700 !important;
+        color: #000000 !important;
+        text-transform: uppercase !important;
+        letter-spacing: 0.8px !important;
+        margin-bottom: 10px !important;
+        padding-bottom: 6px !important;
+        border-bottom: 1.5px solid #000000 !important;
+    }
+
+    #ledgerBox,
+    #ledgerBox * {
+        font-family: 'Segoe UI', Arial, Helvetica, sans-serif !important;
+        color: #000000 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+    }
+
+    #ledgerBox .card {
+        border: 1.5px solid #000000 !important;
+        border-radius: 4px !important;
+        margin-bottom: 10px !important;
+        padding: 10px 14px !important;
+        background: #ffffff !important;
+        font-size: 14px !important;
+    }
+
+    #ledgerBox .card .f-label {
+        font-size: 11.5px !important;
+        font-weight: 700 !important;
+        text-transform: uppercase !important;
+    }
+
+    #cust_name, #cust_mobile, #cust_addr, #cust_limit, #cust_period {
+        font-size: 14.5px !important;
+        font-weight: 700 !important;
+    }
+
+    #ledgerBox .card .row {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+        margin: 0 !important;
+    }
+
+    #ledgerBox .card .row > [class*="col-"] {
+        flex: 1 1 auto !important;
+        width: auto !important;
+        max-width: none !important;
+        padding: 2px 6px !important;
+    }
+
+    #ledgerBox .badge {
+        border: 1px solid #000000 !important;
         background: #ffffff !important;
         color: #000000 !important;
-        box-sizing: border-box !important;
+        padding: 2px 6px !important;
     }
 
-    #referencePrintContainer table {
+    #ledgerBox a {
+        color: #000000 !important;
+        text-decoration: none !important;
+    }
+
+    #printArea {
+        display: block !important;
+        visibility: visible !important;
+        width: 100% !important;
+    }
+
+    #printArea .table-responsive {
+        overflow: visible !important;
+        border: none !important;
+        border-radius: 0 !important;
+    }
+
+    #ledgerTable {
         width: 100% !important;
         border-collapse: collapse !important;
+        border: 1.5px solid #000000 !important;
+        font-family: 'Segoe UI', Arial, Helvetica, sans-serif !important;
+        font-size: 13.5px !important;
+        line-height: 1.35 !important;
+        background: #ffffff !important;
     }
 
-    #referencePrintContainer thead {
+    #ledgerTable th,
+    #ledgerTable td {
+        padding: 6px 7px !important;
+        border: 1px solid #000000 !important;
+        border-style: solid !important;
+        border-color: #000000 !important;
+        border-width: 1px !important;
+        color: #000000 !important;
+        background: #ffffff !important;
+        font-size: 13.5px !important;
+        line-height: 1.35 !important;
+        vertical-align: middle !important;
+    }
+
+    #ledgerTable tbody td {
+        font-weight: 500 !important;
+    }
+
+    #ledgerTable tbody tr {
+        border: 1px solid #000000 !important;
+        border-top: 1px solid #000000 !important;
+        border-bottom: 1px solid #000000 !important;
+    }
+
+    #ledgerTable thead tr th,
+    #ledgerTable thead th[style] {
+        background: #ffffff !important;
+        background-color: #ffffff !important;
+        color: #000000 !important;
+        border: 1px solid #000000 !important;
+        border-bottom: 1.5px solid #000000 !important;
+        font-weight: 700 !important;
+    }
+
+    #ledgerTable tbody tr td,
+    #ledgerTable tbody td[style],
+    #ledgerTable tbody tr.r-item td,
+    #ledgerTable tbody tr.r-open td,
+    #ledgerTable tbody tr.r-sale td,
+    #ledgerTable tbody tr.r-receipt td,
+    #ledgerTable tbody tr.r-pv td,
+    #ledgerTable tbody tr.r-return td,
+    #ledgerTable tbody tr.r-discount td,
+    #ledgerTable tbody tr.r-total td {
+        background: #ffffff !important;
+        background-color: #ffffff !important;
+        color: #000000 !important;
+        border: 1px solid #000000 !important;
+        border-style: solid !important;
+        border-color: #000000 !important;
+        border-width: 1px !important;
+    }
+
+    #ledgerTable tfoot tr td,
+    #ledgerTable tfoot tr th,
+    #ledgerTable tfoot td[style],
+    #ledgerTable tfoot th[style] {
+        background: #f3f4f6 !important;
+        background-color: #f3f4f6 !important;
+        color: #000000 !important;
+        border: 1px solid #000000 !important;
+        border-style: solid !important;
+        border-color: #000000 !important;
+        font-weight: 700 !important;
+        font-size: 13.5px !important;
+    }
+
+    #ledgerTable thead {
         display: table-header-group !important;
     }
 
-    #referencePrintContainer tfoot {
+    #ledgerTable tfoot {
         display: table-footer-group !important;
     }
 
-    #referencePrintContainer tr {
+    #ledgerTable tr {
         page-break-inside: avoid !important;
     }
 }
@@ -902,9 +1059,9 @@ var ledgerBalanceMode = @json($ledgerBalanceMode ?? 'invoice_wise');
                 '<th class="text-center" style="width: 70px;">Date</th>' +
                 '<th class="text-center" style="width: 70px;">Ref</th>' +
                 '<th>Details (تفصیل)</th>' +
-                '<th class="text-right" style="width: 70px; background: #1e3a5f !important;" title="Rate per watt (ریٹ)">Rate (ریٹ)</th>' +
-                '<th class="text-right" style="width: 85px; background: #0f2b48 !important;" title="Unit Price per panel (قیمت)">Price (قیمت)</th>' +
-                '<th class="text-right" style="width: 65px; background: #064e3b !important;" title="Delivered Quantity (دیے کتنے)">Qty (دیے)</th>' +
+                '<th class="text-right" style="width: 70px; background: #1e3a5f;" title="Rate per watt (ریٹ)">Rate (ریٹ)</th>' +
+                '<th class="text-right" style="width: 85px; background: #0f2b48;" title="Unit Price per panel (قیمت)">Price (قیمت)</th>' +
+                '<th class="text-right" style="width: 65px; background: #064e3b;" title="Delivered Quantity (دیے کتنے)">Qty (دیے)</th>' +
                 '<th class="text-right" style="width: 90px;">Debit (ڈیبٹ)</th>' +
                 '<th class="text-right" style="width: 90px;">Credit (وصولی)</th>' +
                 '<th class="text-right" style="width: 100px;">Balance (بقیہ)</th>' +
@@ -1158,6 +1315,41 @@ var ledgerBalanceMode = @json($ledgerBalanceMode ?? 'invoice_wise');
                     }
                 }
 
+                continue;
+            }
+
+            if (t.row_type === 'contra_purchase_item') {
+                var cpItemName = t.item_name || '-';
+                if (t.item_name_urdu) cpItemName += ' <span class="text-muted" style="font-size:11px;">(' + t.item_name_urdu + ')</span>';
+                if (isSimple) {
+                    bodyHtml += '<tr class="r-receipt" style="opacity:0.9;">';
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td(cpItemName + ' <small class="text-muted">(' + fmt(t.qty) + ' × ' + fmt(t.rate) + ' = ' + fmt(t.line_amount) + ')</small>', 'left');
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td('', 'right');
+                    bodyHtml += td(t.credit && n(t.credit) > 0 ? '<strong style="color:#2e7d32;">' + fmt(t.credit) + '</strong>' : '', 'right');
+                    bodyHtml += td(t.balance !== null && t.balance !== undefined ? balHtml(t.balance) : '', 'right');
+                    bodyHtml += '</tr>';
+                } else {
+                    bodyHtml += '<tr class="r-receipt" style="opacity:0.9;">';
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td('', 'center');
+                    bodyHtml += td(cpItemName, 'left');
+                    bodyHtml += td(t.rate ? fmt(t.rate) : '', 'right');
+                    bodyHtml += td(t.line_amount ? fmt(t.line_amount) : '', 'right');
+                    bodyHtml += td(t.qty ? fmt(t.qty) : '', 'right');
+                    bodyHtml += td('', 'right');
+                    bodyHtml += td(t.credit && n(t.credit) > 0 ? '<strong style="color:#2e7d32;">' + fmt(t.credit) + '</strong>' : '', 'right');
+                    bodyHtml += td(t.balance !== null && t.balance !== undefined ? balHtml(t.balance) : '', 'right');
+                    bodyHtml += '</tr>';
+                }
+                i++;
                 continue;
             }
 

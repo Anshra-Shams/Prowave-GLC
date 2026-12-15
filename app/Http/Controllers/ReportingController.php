@@ -913,13 +913,40 @@ class ReportingController extends Controller
         // PART 6 – PURCHASES FROM CUSTOMER (Contra / Buyback - Credit)
         // ══════════════════════════════════════════════════════════════════
         $custPurchasesRaw = collect();
+        $custPurchaseItemsMap = [];
         if (\Illuminate\Support\Facades\Schema::hasColumn('purchases', 'customer_id')) {
             $custPurchasesRaw = DB::table('purchases')
                 ->where('customer_id', $customerId)
                 ->whereNull('deleted_at')
-                ->whereBetween(DB::raw('DATE(created_at)'), [$start, $end])
-                ->select('id', 'invoice_no', 'net_amount', 'created_at', 'note')
+                ->whereBetween(DB::raw('DATE(COALESCE(purchase_date, created_at))'), [$start, $end])
+                ->select('id', 'invoice_no', 'net_amount', DB::raw('COALESCE(purchase_date, created_at) as purchase_date'), 'created_at', 'note')
                 ->get();
+
+            if ($custPurchasesRaw->isNotEmpty()) {
+                $cpIds = $custPurchasesRaw->pluck('id')->all();
+                $cpItemsRaw = DB::table('purchase_items')
+                    ->join('products', 'products.id', '=', 'purchase_items.product_id')
+                    ->whereIn('purchase_items.purchase_id', $cpIds)
+                    ->select(
+                        'purchase_items.purchase_id',
+                        'products.item_name',
+                        'products.item_name_urdu',
+                        'purchase_items.qty',
+                        'purchase_items.price as rate',
+                        'purchase_items.line_total as line_amount'
+                    )
+                    ->orderBy('purchase_items.id', 'asc')
+                    ->get();
+                foreach ($cpItemsRaw as $cpi) {
+                    $custPurchaseItemsMap[$cpi->purchase_id][] = [
+                        'item_name'      => $cpi->item_name,
+                        'item_name_urdu' => $cpi->item_name_urdu ?? null,
+                        'qty'            => floatval($cpi->qty ?? 0),
+                        'rate'           => floatval($cpi->rate ?? 0),
+                        'line_amount'    => floatval($cpi->line_amount ?? 0),
+                    ];
+                }
+            }
         }
 
         // ══════════════════════════════════════════════════════════════════
@@ -1149,7 +1176,7 @@ class ReportingController extends Controller
         // Add Purchases from Customer (Contra Credit)
         foreach ($custPurchasesRaw as $cp) {
             $events[] = [
-                'sort_date' => $cp->created_at,
+                'sort_date' => $cp->purchase_date,
                 'type'      => 'contra_purchase',
                 'priority'  => 3,
                 'data'      => [
@@ -1158,8 +1185,9 @@ class ReportingController extends Controller
                     'vno'          => $cp->invoice_no,
                     'reference_no' => '-',
                     'description'  => $cp->note ?: 'PURCHASE FROM CUSTOMER (CONTRA)',
-                    'txn_date'     => $cp->created_at,
+                    'txn_date'     => $cp->purchase_date,
                     'credit'       => floatval($cp->net_amount ?? 0),
+                    'items'        => $custPurchaseItemsMap[$cp->id] ?? [],
                 ],
             ];
         }
@@ -1352,28 +1380,90 @@ class ReportingController extends Controller
                     'balance'      => $runningBalance,
                 ];
 
+                foreach ($d['items'] ?? [] as $cpItem) {
+                    $transactions[] = [
+                        'row_type'       => 'contra_purchase_item',
+                        'voucher_id'     => $d['voucher_id'] ?? null,
+                        'voucher_type'   => 'contra_purchase',
+                        'item_name'      => $cpItem['item_name'],
+                        'item_name_urdu' => $cpItem['item_name_urdu'] ?? null,
+                        'qty'            => $cpItem['qty'],
+                        'rate'           => $cpItem['rate'],
+                        'line_amount'    => $cpItem['line_amount'],
+                        'debit'          => null,
+                        'credit'         => null,
+                        'balance'        => null,
+                    ];
+                }
+
             } elseif ($type === 'contra_purchase') {
                 $credit          = $d['credit'];
-                $runningBalance -= $credit;
                 $totalCredit    += $credit;
+                $cpItems         = $d['items'] ?? [];
 
-                $transactions[] = [
-                    'row_type'     => 'receipt',
-                    'voucher_id'   => $d['voucher_id'] ?? null,
-                    'voucher_type' => 'contra_purchase',
-                    'date'         => date('d-m-y', strtotime($d['txn_date'])),
-                    'vno'          => $d['vno'],
-                    'bill'         => $d['reference_no'] ?? '-',
-                    'dc_no'        => '-',
-                    'gp_no'        => '-',
-                    'description'  => $d['description'],
-                    'item_name'    => 'CONTRA PURCHASE',
-                    'qty'          => null,
-                    'rate'         => null,
-                    'debit'        => 0,
-                    'credit'       => $credit,
-                    'balance'      => $runningBalance,
-                ];
+                if (empty($cpItems)) {
+                    $runningBalance -= $credit;
+                    $transactions[] = [
+                        'row_type'     => 'receipt',
+                        'voucher_id'   => $d['voucher_id'] ?? null,
+                        'voucher_type' => 'contra_purchase',
+                        'date'         => date('d-m-y', strtotime($d['txn_date'])),
+                        'vno'          => $d['vno'],
+                        'bill'         => $d['reference_no'] ?? '-',
+                        'dc_no'        => '-',
+                        'gp_no'        => '-',
+                        'description'  => $d['description'],
+                        'item_name'    => 'CONTRA PURCHASE',
+                        'qty'          => null,
+                        'rate'         => null,
+                        'debit'        => 0,
+                        'credit'       => $credit,
+                        'balance'      => $runningBalance,
+                    ];
+                } else {
+                    $targetBalance = $runningBalance - $credit;
+                    $lastIdx       = count($cpItems) - 1;
+                    foreach ($cpItems as $cpIdx => $cpItem) {
+                        $itemCredit      = floatval($cpItem['line_amount'] ?? 0);
+                        $runningBalance -= $itemCredit;
+                        if ($cpIdx === $lastIdx) {
+                            $runningBalance = $targetBalance;
+                        }
+                        if ($cpIdx === 0) {
+                            $transactions[] = [
+                                'row_type'     => 'receipt',
+                                'voucher_id'   => $d['voucher_id'] ?? null,
+                                'voucher_type' => 'contra_purchase',
+                                'date'         => date('d-m-y', strtotime($d['txn_date'])),
+                                'vno'          => $d['vno'],
+                                'bill'         => $d['reference_no'] ?? '-',
+                                'dc_no'        => '-',
+                                'gp_no'        => '-',
+                                'description'  => $cpItem['item_name'],
+                                'item_name'    => $cpItem['item_name_urdu'] ?? '-',
+                                'qty'          => $cpItem['qty'],
+                                'rate'         => $cpItem['rate'],
+                                'debit'        => 0,
+                                'credit'       => $itemCredit,
+                                'balance'      => $runningBalance,
+                            ];
+                        } else {
+                            $transactions[] = [
+                                'row_type'       => 'contra_purchase_item',
+                                'voucher_id'     => $d['voucher_id'] ?? null,
+                                'voucher_type'   => 'contra_purchase',
+                                'item_name'      => $cpItem['item_name'],
+                                'item_name_urdu' => $cpItem['item_name_urdu'] ?? null,
+                                'qty'            => $cpItem['qty'],
+                                'rate'           => $cpItem['rate'],
+                                'line_amount'    => $cpItem['line_amount'],
+                                'debit'          => 0,
+                                'credit'         => $itemCredit,
+                                'balance'        => $runningBalance,
+                            ];
+                        }
+                    }
+                }
 
             } elseif ($type === 'payment_voucher') {
                 $debit           = $d['debit'];
