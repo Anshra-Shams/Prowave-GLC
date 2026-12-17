@@ -960,7 +960,7 @@ var ledgerBalanceMode = @json($ledgerBalanceMode ?? 'invoice_wise');
 
     function fmt(v) {
         v = n(v);
-        return v.toLocaleString('en-PK', {minimumFractionDigits:0, maximumFractionDigits:0});
+        return v.toLocaleString('en-PK', {minimumFractionDigits:0, maximumFractionDigits:2});
     }
 
     function balHtml(b) {
