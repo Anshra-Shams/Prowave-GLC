@@ -249,7 +249,7 @@
 
         .receipt-items-table tr td,
         .receipt-items-table td {
-            padding: 6px 0 !important;
+            padding: 20px 0 !important;
             font-size: 11px;
             font-weight: bold;
             vertical-align: top !important;
