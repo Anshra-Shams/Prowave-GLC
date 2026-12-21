@@ -631,6 +631,8 @@ Route::get('/dc-find/{invoice}', [SaleController::class, 'finddc'])
     Route::get('stock_transfers', [StockTransferController::class, 'index'])->middleware('permission:stock.transfer.view')->name('stock_transfers.index');
     Route::get('stock_transfers/create', [StockTransferController::class, 'create'])->middleware('permission:stock.transfer.create')->name('stock_transfers.create');
     Route::post('stock_transfers', [StockTransferController::class, 'store'])->middleware('permission:stock.transfer.create')->name('stock_transfers.store');
+    Route::get('stock_transfers/{stockTransfer}/edit', [StockTransferController::class, 'edit'])->middleware('permission:stock.transfer.create')->name('stock_transfers.edit');
+    Route::put('stock_transfers/{stockTransfer}', [StockTransferController::class, 'update'])->middleware('permission:stock.transfer.create')->name('stock_transfers.update');
     Route::delete('stock_transfers/{stockTransfer}', [StockTransferController::class, 'destroy'])->middleware('permission:stock.transfer.delete')->name('stock_transfers.destroy');
     
     // ✅ INTER-BRANCH STOCK REQUEST SYSTEM

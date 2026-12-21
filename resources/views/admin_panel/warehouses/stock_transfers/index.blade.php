@@ -375,11 +375,18 @@
 
                                             <!-- Actions -->
                                             <td style="padding: 12px 14px; vertical-align: middle; text-align: center;">
-                                                <button type="button" class="btn btn-sm btn-info text-white font-weight-bold px-2 py-1"
-                                                        data-toggle="modal" data-target="#groupTransferModal{{ $loop->iteration }}"
-                                                        title="View Details" style="font-size: 11px; border-radius: 4px;">
-                                                    <i class="fas fa-info-circle mr-1"></i> Details
-                                                </button>
+                                                <div class="d-inline-flex gap-1">
+                                                    <a href="{{ route('stock_transfers.edit', $transfer->id) }}"
+                                                       class="btn btn-sm btn-warning text-white font-weight-bold px-2 py-1"
+                                                       title="Edit Transfer" style="font-size: 11px; border-radius: 4px;">
+                                                        <i class="fas fa-edit mr-1"></i> Edit
+                                                    </a>
+                                                    <button type="button" class="btn btn-sm btn-info text-white font-weight-bold px-2 py-1"
+                                                            data-toggle="modal" data-target="#groupTransferModal{{ $loop->iteration }}"
+                                                            title="View Details" style="font-size: 11px; border-radius: 4px;">
+                                                        <i class="fas fa-info-circle mr-1"></i> Details
+                                                    </button>
+                                                </div>
 
                                                 <!-- Modal for Grouped Transfer Details -->
                                                 <div class="modal fade" id="groupTransferModal{{ $loop->iteration }}" tabindex="-1" aria-hidden="true" style="text-align: left;">
@@ -567,11 +574,18 @@
                                         </td>
                                         
                                         <td style="padding: 12px 14px; vertical-align: middle; text-align: center;">
-                                            <button type="button" class="btn btn-sm btn-info text-white font-weight-bold px-2 py-1" 
-                                                    data-toggle="modal" data-target="#transferModal{{ $transfer->id }}"
-                                                    title="View Details" style="font-size: 11px; border-radius: 4px;">
-                                                <i class="fas fa-info-circle mr-1"></i> Details
-                                            </button>
+                                            <div class="d-inline-flex gap-1">
+                                                <a href="{{ route('stock_transfers.edit', $transfer->id) }}"
+                                                   class="btn btn-sm btn-warning text-white font-weight-bold px-2 py-1"
+                                                   title="Edit Transfer" style="font-size: 11px; border-radius: 4px;">
+                                                    <i class="fas fa-edit mr-1"></i> Edit
+                                                </a>
+                                                <button type="button" class="btn btn-sm btn-info text-white font-weight-bold px-2 py-1" 
+                                                        data-toggle="modal" data-target="#transferModal{{ $transfer->id }}"
+                                                        title="View Details" style="font-size: 11px; border-radius: 4px;">
+                                                    <i class="fas fa-info-circle mr-1"></i> Details
+                                                </button>
+                                            </div>
 
                                             <!-- Modal for Transfer Details -->
                                             <div class="modal fade" id="transferModal{{ $transfer->id }}" tabindex="-1" aria-hidden="true" style="text-align: left;">

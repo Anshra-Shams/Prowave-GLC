@@ -4554,12 +4554,7 @@ class ReportingController extends Controller
         if ($warehouseId !== 'all' && !empty($warehouseId)) {
             $transInBefore = (float) DB::table('stock_transfers')
                 ->where('product_id', $productId)
-                ->where(function ($q) use ($warehouseId) {
-                    $q->where('to_warehouse_id', $warehouseId);
-                    if ($warehouseId == 1) {
-                        $q->orWhere('to_shop', 1);
-                    }
-                })
+                ->where('to_warehouse_id', $warehouseId)
                 ->whereIn('status', ['approved', 'completed'])
                 ->where(function ($q) use ($startDt) {
                     $q->where('transfer_date', '<', $startDt)
@@ -5168,7 +5163,7 @@ class ReportingController extends Controller
 
             if ($warehouseId !== 'all' && !empty($warehouseId)) {
                 $isTransferOut = ($st->from_warehouse_id == $warehouseId);
-                $isTransferIn  = ($st->to_warehouse_id == $warehouseId || ($st->to_shop && $warehouseId == 1));
+                $isTransferIn  = ($st->to_warehouse_id == $warehouseId);
 
                 if ($isTransferOut) {
                     $events[] = [
@@ -5658,12 +5653,7 @@ class ReportingController extends Controller
         if ($warehouseId !== null) {
             $transIn = (float) DB::table('stock_transfers')
                 ->where('product_id', $productId)
-                ->where(function ($q) use ($warehouseId) {
-                    $q->where('to_warehouse_id', $warehouseId);
-                    if ($warehouseId == 1) {
-                        $q->orWhere('to_shop', 1);
-                    }
-                })
+                ->where('to_warehouse_id', $warehouseId)
                 ->whereIn('status', ['approved', 'completed'])
                 ->sum('quantity');
 

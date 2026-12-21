@@ -282,6 +282,293 @@ class StockTransferController extends Controller
     }
 
 
+    private function getGroupTransfers(StockTransfer $stockTransfer)
+    {
+        if (!empty($stockTransfer->transfer_group_id)) {
+            return StockTransfer::where('transfer_group_id', $stockTransfer->transfer_group_id)
+                ->orderBy('id')
+                ->get();
+        }
+
+        $dt = $stockTransfer->transfer_date ?? $stockTransfer->created_at;
+        return StockTransfer::whereNull('transfer_group_id')
+            ->where('to_warehouse_id', $stockTransfer->to_warehouse_id)
+            ->where('to_branch_id', $stockTransfer->to_branch_id)
+            ->where('to_shop', $stockTransfer->to_shop)
+            ->where(function ($q) use ($stockTransfer) {
+                if ($stockTransfer->remarks === null) {
+                    $q->whereNull('remarks');
+                } else {
+                    $q->where('remarks', $stockTransfer->remarks);
+                }
+            })
+            ->where(function ($q) use ($dt) {
+                $q->where('transfer_date', $dt)->orWhere('created_at', $dt);
+            })
+            ->orderBy('id')
+            ->get();
+    }
+
+    public function edit(StockTransfer $stockTransfer)
+    {
+        $allowedBranchIds = $this->allowedBranches('stock-transfer.view');
+        $warehouses = Warehouse::whereHas('branches', function ($q) use ($allowedBranchIds) {
+            $q->whereIn('branches.id', $allowedBranchIds);
+        })->get();
+        $branches = Branch::whereIn('id', $allowedBranchIds)->get();
+        $currentBranchId = auth()->user()->branch_id ?? null;
+        $isSuperAdmin = auth()->user()->hasRole('super admin');
+
+        $allProducts = Product::all();
+        $currentBranchProductIds = [];
+        if ($currentBranchId) {
+            $currentBranchProductIds = DB::table('warehouse_stocks')
+                ->where('branch_id', $currentBranchId)
+                ->whereNull('warehouse_id')
+                ->where('quantity', '>', 0)
+                ->pluck('product_id')
+                ->toArray();
+        }
+
+        $primaryProducts = $allProducts->filter(fn($p) => in_array($p->id, $currentBranchProductIds));
+        $secondaryProducts = $allProducts->filter(fn($p) => !in_array($p->id, $currentBranchProductIds));
+        $products = $allProducts;
+
+        $editingTransfer = $stockTransfer;
+        $editingItems = $this->getGroupTransfers($stockTransfer);
+
+        $editBranchId = $stockTransfer->from_branch_id ?? $stockTransfer->to_branch_id ?? $currentBranchId;
+        if (!$editBranchId && $stockTransfer->from_warehouse_id) {
+            $editBranchId = WarehouseStock::where('warehouse_id', $stockTransfer->from_warehouse_id)
+                ->where('product_id', $stockTransfer->product_id)
+                ->orderByDesc('quantity')
+                ->value('branch_id');
+        }
+
+        return view('admin_panel.warehouses.stock_transfers.create', compact(
+            'warehouses',
+            'products',
+            'branches',
+            'currentBranchId',
+            'isSuperAdmin',
+            'primaryProducts',
+            'secondaryProducts',
+            'editingTransfer',
+            'editingItems',
+            'editBranchId'
+        ));
+    }
+
+    public function update(Request $request, StockTransfer $stockTransfer)
+    {
+        if (auth()->user()->hasRole('super admin')) {
+            $branchId = (int) $request->input('branch_id');
+            if (!$branchId) {
+                return back()->with('error', 'Admin must select a branch to perform transfer.')->withInput();
+            }
+        } else {
+            $branchId = auth()->user()->branch_id;
+            if (!$branchId) {
+                return back()->with('error', 'User must be assigned to a branch for transfers.')->withInput();
+            }
+        }
+
+        $toShop            = (int) $request->input('to_shop', 0);
+        $toWarehouseId     = $request->input('to_warehouse_id');
+        $products          = $request->input('product_id', []);
+        $quantities        = $request->input('quantity', []);
+        $fromLocations     = $request->input('from_location', []);
+        $remarks           = $request->input('remarks', '');
+        $transferDateInput = $request->input('transfer_date');
+        $transferDateTime  = $transferDateInput
+            ? \Carbon\Carbon::parse($transferDateInput)->setTime(now()->hour, now()->minute, now()->second)
+            : now();
+
+        if (!$toShop && !$toWarehouseId) {
+            return back()->with('error', '❌ Please select a destination location.')->withInput();
+        }
+        if (!$toShop && $toWarehouseId && !Warehouse::find($toWarehouseId)) {
+            return back()->with('error', '❌ Invalid destination warehouse.')->withInput();
+        }
+
+        $hasValidRow = false;
+        foreach ($products as $i => $pid) {
+            if ($pid && isset($quantities[$i]) && $quantities[$i] > 0 && !empty($fromLocations[$i])) {
+                $hasValidRow = true;
+                break;
+            }
+        }
+        if (!$hasValidRow) {
+            return back()->with('error', '❌ Please add at least one product with a source location and quantity.')->withInput();
+        }
+
+        try {
+            DB::transaction(function () use (
+                $stockTransfer, $products, $quantities, $fromLocations,
+                $toShop, $toWarehouseId, $branchId, $remarks, $transferDateTime
+            ) {
+                $oldTransfers = $this->getGroupTransfers($stockTransfer);
+                $transferGroupId = $stockTransfer->transfer_group_id ?: (string) \Illuminate\Support\Str::uuid();
+
+                // 1. Reverse old stock & movements
+                foreach ($oldTransfers as $old) {
+                    $oldQty = (float) $old->quantity;
+
+                    if ($old->from_warehouse_id) {
+                        $src = WarehouseStock::lockForUpdate()->firstOrCreate([
+                            'warehouse_id' => $old->from_warehouse_id,
+                            'branch_id'    => $branchId,
+                            'product_id'   => $old->product_id,
+                        ], ['quantity' => 0]);
+                        $src->quantity += $oldQty;
+                        $src->save();
+                    } elseif ($old->from_branch_id) {
+                        $src = WarehouseStock::lockForUpdate()->firstOrCreate([
+                            'branch_id'    => $old->from_branch_id,
+                            'warehouse_id' => null,
+                            'product_id'   => $old->product_id,
+                        ], ['quantity' => 0]);
+                        $src->quantity += $oldQty;
+                        $src->save();
+                    }
+
+                    if ($old->to_warehouse_id) {
+                        $dst = WarehouseStock::lockForUpdate()
+                            ->where('warehouse_id', $old->to_warehouse_id)
+                            ->where('branch_id', $old->from_branch_id ?? $branchId)
+                            ->where('product_id', $old->product_id)
+                            ->first()
+                            ?? WarehouseStock::lockForUpdate()
+                                ->where('warehouse_id', $old->to_warehouse_id)
+                                ->where('product_id', $old->product_id)
+                                ->first();
+                        if ($dst) {
+                            $dst->quantity = max(0, (float) $dst->quantity - $oldQty);
+                            $dst->save();
+                        }
+                    } elseif ($old->to_branch_id || $old->to_shop) {
+                        $dstBranchId = $old->to_branch_id ?? $old->from_branch_id ?? $branchId;
+                        $dst = WarehouseStock::lockForUpdate()
+                            ->where('branch_id', $dstBranchId)
+                            ->whereNull('warehouse_id')
+                            ->where('product_id', $old->product_id)
+                            ->first();
+                        if ($dst) {
+                            $dst->quantity = max(0, (float) $dst->quantity - $oldQty);
+                            $dst->save();
+                        }
+                    }
+                }
+
+                $oldIds = $oldTransfers->pluck('id')->toArray();
+                if (!empty($oldIds)) {
+                    StockMovement::where('ref_type', 'STOCK_TRANSFER')->whereIn('ref_id', $oldIds)->delete();
+                    StockTransfer::whereIn('id', $oldIds)->delete();
+                }
+
+                // 2. Apply updated items
+                foreach ($products as $index => $productId) {
+                    if (!$productId) continue;
+                    $qty = (float) ($quantities[$index] ?? 0);
+                    if ($qty <= 0) continue;
+                    $fromLocation = $fromLocations[$index] ?? null;
+                    if (!$fromLocation) continue;
+
+                    $parts     = explode('_', $fromLocation, 2);
+                    $fromType  = $parts[0];
+                    $fromLocId = (int) ($parts[1] ?? 0);
+                    if (!$fromLocId) {
+                        throw new \Exception("Invalid source location for product ID: {$productId}");
+                    }
+
+                    if ($fromType === 'warehouse') {
+                        $sourceStock = WarehouseStock::lockForUpdate()
+                            ->where('warehouse_id', $fromLocId)
+                            ->where('branch_id', $branchId)
+                            ->where('product_id', $productId)
+                            ->first();
+                    } else {
+                        $sourceStock = WarehouseStock::lockForUpdate()
+                            ->where('branch_id', $fromLocId)
+                            ->whereNull('warehouse_id')
+                            ->where('product_id', $productId)
+                            ->first();
+                    }
+
+                    if (!$sourceStock || $sourceStock->quantity < $qty) {
+                        $avail = $sourceStock ? $sourceStock->quantity : 0;
+                        $pName = Product::find($productId)?->item_name ?? "Product #{$productId}";
+                        throw new \Exception("Insufficient stock for {$pName} at selected source (Available: {$avail}, Requested: {$qty}).");
+                    }
+
+                    $sourceStock->quantity -= $qty;
+                    $sourceStock->save();
+
+                    if ($toShop) {
+                        $destStock = WarehouseStock::lockForUpdate()->firstOrCreate([
+                            'branch_id'    => $branchId,
+                            'warehouse_id' => null,
+                            'product_id'   => $productId,
+                        ], ['quantity' => 0]);
+                        $destStock->quantity += $qty;
+                        $destStock->save();
+                    } else {
+                        $destStock = WarehouseStock::lockForUpdate()->firstOrCreate([
+                            'warehouse_id' => $toWarehouseId,
+                            'branch_id'    => $branchId,
+                            'product_id'   => $productId,
+                        ], ['quantity' => 0]);
+                        $destStock->quantity += $qty;
+                        $destStock->save();
+                    }
+
+                    $transfer = StockTransfer::create([
+                        'from_warehouse_id' => $fromType === 'warehouse' ? $fromLocId : null,
+                        'from_branch_id'    => $fromType === 'branch' ? $fromLocId : null,
+                        'to_warehouse_id'   => $toShop ? null : $toWarehouseId,
+                        'to_branch_id'      => $toShop ? $branchId : null,
+                        'to_shop'           => $toShop,
+                        'product_id'        => $productId,
+                        'quantity'          => $qty,
+                        'remarks'           => $remarks,
+                        'transfer_group_id' => $transferGroupId,
+                        'transfer_date'     => $transferDateTime,
+                        'created_at'        => $transferDateTime,
+                    ]);
+
+                    $sourceLabel = $fromType === 'warehouse' ? "Warehouse #{$fromLocId}" : "Branch Shop #{$fromLocId}";
+                    $destLabel = $toShop ? "Branch Shop #{$branchId}" : "Warehouse #{$toWarehouseId}";
+
+                    StockMovement::create([
+                        'product_id' => $productId,
+                        'type'       => 'out',
+                        'qty'        => $qty,
+                        'ref_type'   => 'STOCK_TRANSFER',
+                        'ref_id'     => $transfer->id,
+                        'note'       => "Transfer OUT from {$sourceLabel} to {$destLabel}",
+                        'created_at' => $transferDateTime,
+                        'updated_at' => $transferDateTime,
+                    ]);
+
+                    StockMovement::create([
+                        'product_id' => $productId,
+                        'type'       => 'in',
+                        'qty'        => $qty,
+                        'ref_type'   => 'STOCK_TRANSFER',
+                        'ref_id'     => $transfer->id,
+                        'note'       => "Transfer IN to {$destLabel} from {$sourceLabel}",
+                        'created_at' => $transferDateTime,
+                        'updated_at' => $transferDateTime,
+                    ]);
+                }
+            });
+
+            return redirect()->route('stock_transfers.index')->with('success', '✅ Stock transfer updated successfully.');
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage())->withInput();
+        }
+    }
+
     public function destroy(StockTransfer $stockTransfer) {
 
         // Optional: reverse the transfer if needed

@@ -86,8 +86,11 @@ textarea.f-control { resize:vertical; }
                 </div>
                 @endif
 
-                <form action="{{ route('stock_transfers.store') }}" method="POST" id="transferForm" autocomplete="off">
+                <form action="{{ isset($editingTransfer) ? route('stock_transfers.update', $editingTransfer->id) : route('stock_transfers.store') }}" method="POST" id="transferForm" autocomplete="off">
                 @csrf
+                @if(isset($editingTransfer))
+                    @method('PUT')
+                @endif
 
                 {{-- ══════════ SECTION 1: BRANCH & DATE SELECTION ══════════ --}}
                 <div class="st-section">
@@ -107,7 +110,7 @@ textarea.f-control { resize:vertical; }
                         </div>
                         <div class="col-md-3">
                             <label class="f-label"><i class="fas fa-calendar-alt me-1 text-primary"></i> Transfer Date <span class="text-danger">*</span></label>
-                            <input type="date" name="transfer_date" id="transfer_date" class="f-control" value="{{ date('Y-m-d') }}" required>
+                            <input type="date" name="transfer_date" id="transfer_date" class="f-control" value="{{ isset($editingTransfer) ? \Carbon\Carbon::parse($editingTransfer->transfer_date ?? $editingTransfer->created_at)->format('Y-m-d') : date('Y-m-d') }}" required>
                         </div>
                         <div class="col-md-5 d-flex align-items-end">
                             <div class="st-alert st-alert-info w-100" id="branch_hint" style="display:block; margin-bottom:0; padding:9px 12px; font-size:.82rem;">
@@ -118,7 +121,7 @@ textarea.f-control { resize:vertical; }
                         <input type="hidden" name="branch_id" value="{{ $currentBranchId }}">
                         <div class="col-md-4">
                             <label class="f-label"><i class="fas fa-calendar-alt me-1 text-primary"></i> Transfer Date <span class="text-danger">*</span></label>
-                            <input type="date" name="transfer_date" id="transfer_date" class="f-control" value="{{ date('Y-m-d') }}" required>
+                            <input type="date" name="transfer_date" id="transfer_date" class="f-control" value="{{ isset($editingTransfer) ? \Carbon\Carbon::parse($editingTransfer->transfer_date ?? $editingTransfer->created_at)->format('Y-m-d') : date('Y-m-d') }}" required>
                         </div>
                         @endif
                     </div>
@@ -225,7 +228,7 @@ textarea.f-control { resize:vertical; }
         <div class="st-section-title">
             <span class="badge-num">4</span> Remarks / Notes
         </div>
-        <textarea name="remarks" rows="3" class="f-control" placeholder="Transfer reason, instructions, or any internal notes…"></textarea>
+        <textarea name="remarks" rows="3" class="f-control" placeholder="Transfer reason, instructions, or any internal notes…">{{ $editingTransfer->remarks ?? '' }}</textarea>
     </div>
 
     {{-- ══════════ ACTIONS ══════════ --}}
@@ -308,7 +311,7 @@ $(function () {
     }
 
     /* ─── AJAX: load source locations for a row ─── */
-    function loadSourceLocations($row) {
+    function loadSourceLocations($row, editItem = null) {
         const pid     = $row.find('.product-select').val();
         const bid     = activeBranch();
         const $src    = $row.find('.source-select');
@@ -343,7 +346,10 @@ $(function () {
                 }
 
                 $.each(data, function (i, loc) {
-                    const qty  = parseFloat(loc.quantity) || 0;
+                    let qty = parseFloat(loc.quantity) || 0;
+                    if (editItem && loc.value === editItem.from_location) {
+                        qty += parseFloat(editItem.quantity) || 0;
+                    }
                     const icon = qty > 0 ? '✅' : '⚠';
                     const disabled = qty <= 0 ? 'disabled' : '';
                     $src.append(
@@ -352,6 +358,17 @@ $(function () {
                         </option>`
                     );
                 });
+
+                if (editItem && editItem.from_location) {
+                    if ($src.find('option[value="' + editItem.from_location + '"]').length === 0) {
+                        const eqty = parseFloat(editItem.quantity) || 0;
+                        $src.append(new Option(`✅ ${editItem.from_label} — Qty: ${eqty.toFixed(2)}`, editItem.from_location, true, true))
+                            .find('option:last').attr('data-qty', eqty);
+                    }
+                    $src.val(editItem.from_location).trigger('change');
+                    $row.find('.transfer-qty').val(editItem.quantity);
+                    return;
+                }
 
                 /* auto-select if only one valid option */
                 const $valid = $src.find('option:not([disabled]):not([value=""])');
@@ -526,6 +543,56 @@ $(function () {
             return false;
         }
     });
+
+    @if(isset($editingTransfer))
+    // Pre-fill destination and items in Edit mode (runs after all handlers are bound)
+    (function () {
+        const isToShop = {{ $editingTransfer->to_shop ? 'true' : 'false' }};
+        const toWhId   = '{{ $editingTransfer->to_warehouse_id ?? "" }}';
+        let editBranchId = '{{ $editBranchId ?? $editingTransfer->from_branch_id ?? $editingTransfer->to_branch_id ?? $currentBranchId ?? "" }}';
+
+        if (IS_SUPER) {
+            if (!editBranchId) {
+                editBranchId = $('#branch_id_select option[value!=""]').first().val() || '';
+            }
+            if (editBranchId) {
+                $('#branch_id_select').val(editBranchId).trigger('change');
+            }
+        }
+
+        if (isToShop) {
+            $('input[name="to_type"][value="branch"]').prop('checked', true).trigger('change');
+        } else if (toWhId) {
+            $('input[name="to_type"][value="warehouse"]').prop('checked', true).trigger('change');
+            $('#to_location_id').val(toWhId).trigger('change');
+        }
+
+        @php
+            $editItemsPayload = $editingItems->map(function($item) {
+                $fromLoc = $item->from_warehouse_id ? ('warehouse_' . $item->from_warehouse_id) : ($item->from_branch_id ? ('branch_' . $item->from_branch_id) : '');
+                $fromLabel = $item->fromWarehouse
+                    ? $item->fromWarehouse->warehouse_name
+                    : ($item->fromBranch ? ($item->fromBranch->name ?? $item->fromBranch->branch_name ?? 'Branch #' . $item->fromBranch->id) : 'Original Source');
+                return [
+                    'product_id'    => $item->product_id,
+                    'quantity'      => (float) $item->quantity,
+                    'from_location' => $fromLoc,
+                    'from_label'    => $fromLabel,
+                ];
+            })->values();
+        @endphp
+        const editItems = @json($editItemsPayload);
+
+        editItems.forEach(function (item, idx) {
+            if (idx > 0) {
+                $('#add_row_btn').trigger('click');
+            }
+            const $row = $('#product_body .product_row').eq(idx);
+            $row.find('.product-select').val(item.product_id).trigger('change');
+            loadSourceLocations($row, item);
+        });
+    })();
+    @endif
 
 });
 </script>
