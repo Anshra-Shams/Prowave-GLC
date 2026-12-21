@@ -289,6 +289,18 @@ class ComplaintReplacementController extends Controller
 
                 $damagedStock->quantity = (float) $damagedStock->quantity + $qty;
                 $damagedStock->save();
+
+                // 4. Record stock movement audit trail for damaged stock deduction
+                $locLabel = $warehouseId ? "Warehouse #{$warehouseId}" : "Shop Direct";
+                StockMovement::create([
+                    'branch_id'  => $branchId,
+                    'product_id' => $productId,
+                    'type'       => 'out',
+                    'qty'        => $qty,
+                    'ref_type'   => 'DAMAGED_STOCK',
+                    'ref_id'     => $damagedStock->id,
+                    'note'       => "Marked as damaged ({$locLabel})" . ($isPart && $partName ? " - Part: {$partName}" : ""),
+                ]);
             });
 
             return back()->with('success', 'Damaged stock added and deducted from normal stock successfully.');

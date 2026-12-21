@@ -4692,9 +4692,10 @@ class ReportingController extends Controller
                 ->sum('quantity');
         }
 
-        // H. Damaged Stocks before start_date
+        // H. Damaged Stocks before start_date (only manual deductions from clean stock)
         $damagedBeforeQuery = DB::table('damaged_stocks')
             ->where('product_id', $productId)
+            ->where('source', 'manual')
             ->where('created_at', '<', $startDt);
         if ($branchId !== 'all' && !empty($branchId)) {
             $damagedBeforeQuery->where('branch_id', $branchId);
@@ -4704,9 +4705,24 @@ class ReportingController extends Controller
         }
         $damagedBefore = (float) $damagedBeforeQuery->sum('quantity');
 
+        // I. Complaint Replacements (Clean Stock Issued) before start_date
+        $compRepBeforeQuery = DB::table('complaint_replacements')
+            ->join('complaints', 'complaint_replacements.complaint_id', '=', 'complaints.id')
+            ->where('complaint_replacements.issued_product_id', $productId)
+            ->where('complaint_replacements.claim_status', 'claimed')
+            ->where('complaint_replacements.created_at', '<', $startDt);
+        if ($branchId !== 'all' && !empty($branchId)) {
+            $compRepBeforeQuery->where('complaints.branch_id', $branchId);
+        }
+        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+            $compRepBeforeQuery->where('complaint_replacements.source_location_type', 'warehouse')
+                ->where('complaint_replacements.source_warehouse_id', $warehouseId);
+        }
+        $compRepBefore = (float) $compRepBeforeQuery->sum('complaint_replacements.quantity');
+
         // Total Net Opening Stock Qty before start_date (Row #0) & Card Opening (including in-range opening)
         $rowOpeningQty = ($openingInitial + $purchasesBefore + $saleReturnsBefore + $transInBefore)
-                       - ($salesBefore + $purReturnsBefore + $transOutBefore + $damagedBefore);
+                       - ($salesBefore + $purReturnsBefore + $transOutBefore + $damagedBefore + $compRepBefore);
         $rowOpeningValue = $rowOpeningQty * $costPerPiece;
 
         $cardOpeningQty = $rowOpeningQty + $openingInRange;
@@ -5258,11 +5274,13 @@ class ReportingController extends Controller
             }
         }
 
-        // G. Damaged Stocks in date range
+        // G. Damaged Stocks in date range (only manual deductions from clean stock)
         $damagedRangeQuery = DB::table('damaged_stocks')
             ->leftJoin('warehouses', 'damaged_stocks.warehouse_id', '=', 'warehouses.id')
             ->where('damaged_stocks.product_id', $productId)
-            ->whereBetween('damaged_stocks.created_at', [$startDt, $endDt]);
+            ->where('damaged_stocks.source', 'manual')
+            ->whereBetween('damaged_stocks.created_at', [$startDt, $endDt])
+            ->select('damaged_stocks.*', 'warehouses.warehouse_name');
         if ($branchId !== 'all' && !empty($branchId)) {
             $damagedRangeQuery->where('damaged_stocks.branch_id', $branchId);
         }
@@ -5287,6 +5305,46 @@ class ReportingController extends Controller
                 'out_price'     => $costPerPiece,
                 'out_total'     => $dQty * $costPerPiece,
                 'remarks'       => 'Damaged / Scrapped items',
+            ];
+        }
+
+        // H. Complaint Replacements (Clean Stock Issued) in date range
+        $compRepRangeQuery = DB::table('complaint_replacements')
+            ->join('complaints', 'complaint_replacements.complaint_id', '=', 'complaints.id')
+            ->leftJoin('warehouses', 'complaint_replacements.source_warehouse_id', '=', 'warehouses.id')
+            ->where('complaint_replacements.issued_product_id', $productId)
+            ->where('complaint_replacements.claim_status', 'claimed')
+            ->whereBetween('complaint_replacements.created_at', [$startDt, $endDt])
+            ->select(
+                'complaint_replacements.*',
+                'complaints.complaint_no',
+                'warehouses.warehouse_name'
+            );
+        if ($branchId !== 'all' && !empty($branchId)) {
+            $compRepRangeQuery->where('complaints.branch_id', $branchId);
+        }
+        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+            $compRepRangeQuery->where('complaint_replacements.source_location_type', 'warehouse')
+                ->where('complaint_replacements.source_warehouse_id', $warehouseId);
+        }
+        foreach ($compRepRangeQuery->get() as $rep) {
+            $rQty = (float) $rep->quantity;
+            $events[] = [
+                'datetime'      => $rep->created_at,
+                'date'          => date('d-M-Y H:i', strtotime($rep->created_at)),
+                'type'          => 'Complaint Replacement',
+                'badge'         => 'badge-warning',
+                'icon'          => 'fa-tools',
+                'ref_no'        => $rep->replacement_slip_no ?: ('CMP-REP-' . $rep->id),
+                'party'         => 'Complaint #' . ($rep->complaint_no ?? $rep->complaint_id),
+                'warehouse'     => $rep->source_location_type === 'warehouse' ? ($rep->warehouse_name ?? 'Warehouse') : 'Main Store',
+                'in_qty'        => 0,
+                'in_price'      => 0,
+                'in_total'      => 0,
+                'out_qty'       => $rQty,
+                'out_price'     => $costPerPiece,
+                'out_total'     => $rQty * $costPerPiece,
+                'remarks'       => 'Replacement issued for complaint',
             ];
         }
 
