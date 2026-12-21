@@ -228,6 +228,26 @@
             {{-- 4. Main Table Card --}}
             <div class="card shadow-sm border-0" style="border-radius: 9px; overflow: hidden; border: 1px solid var(--coa-border) !important;">
                 <div class="card-body p-3">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between mb-3 pb-2" style="border-bottom: 1px solid #f1f5f9;">
+                        <div class="small text-muted font-weight-bold">
+                            <i class="fas fa-layer-group mr-1 text-primary"></i>
+                            Showing:
+                            <span class="text-dark">{{ $viewMode === 'grouped' ? 'Grouped Transfers (' . $groupedTransfers->count() . ')' : 'Item-wise Transfers (' . $transfers->count() . ')' }}</span>
+                        </div>
+                        <div class="btn-group btn-group-sm" role="group" aria-label="View Mode">
+                            <a href="{{ route('stock_transfers.index', ['view' => 'grouped']) }}"
+                               class="btn {{ $viewMode === 'grouped' ? 'btn-primary' : 'btn-outline-secondary' }} font-weight-bold"
+                               style="{{ $viewMode === 'grouped' ? 'background: var(--coa-navy); border-color: var(--coa-navy);' : '' }}">
+                                <i class="fas fa-boxes mr-1"></i> Grouped View
+                            </a>
+                            <a href="{{ route('stock_transfers.index', ['view' => 'detailed']) }}"
+                               class="btn {{ $viewMode === 'detailed' ? 'btn-primary' : 'btn-outline-secondary' }} font-weight-bold"
+                               style="{{ $viewMode === 'detailed' ? 'background: var(--coa-navy); border-color: var(--coa-navy);' : '' }}">
+                                <i class="fas fa-list mr-1"></i> Item-wise View
+                            </a>
+                        </div>
+                    </div>
+
                     @if($transfers->count() > 0)
                         <div class="table-responsive">
                             <table class="table table-hover align-middle mb-0 datanew" style="font-size: 12.5px;" id="transferTable">
@@ -243,7 +263,230 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach($transfers as $transfer)
+                                    @if($viewMode === 'grouped')
+                                        @foreach($groupedTransfers as $group)
+                                        @php
+                                            $transfer = $group->first;
+                                            $transferDisplayDate = \Carbon\Carbon::parse($transfer->transfer_date ?? $transfer->created_at);
+                                            $uniqueSources = $group->items->map(function ($item) {
+                                                if ($item->fromWarehouse) {
+                                                    return ['type' => 'warehouse', 'name' => $item->fromWarehouse->warehouse_name];
+                                                } elseif ($item->fromBranch) {
+                                                    return ['type' => 'branch', 'name' => $item->fromBranch->name ?? $item->fromBranch->branch_name ?? 'Branch #' . $item->fromBranch->id];
+                                                }
+                                                return null;
+                                            })->filter()->unique(function ($s) {
+                                                return $s['type'] . ':' . $s['name'];
+                                            })->values();
+                                        @endphp
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 12px 14px; vertical-align: middle; font-weight: 700; color: #64748b;">{{ $loop->iteration }}</td>
+
+                                            <!-- Source -->
+                                            <td style="padding: 12px 14px; vertical-align: middle;">
+                                                @if($uniqueSources->count() > 1)
+                                                    <div class="d-flex flex-column gap-1">
+                                                        @foreach($uniqueSources as $src)
+                                                            <div class="d-flex align-items-center gap-2">
+                                                                <i class="fas {{ $src['type'] === 'warehouse' ? 'fa-warehouse text-primary' : 'fa-store text-warning' }}"></i>
+                                                                <strong style="color: #0f172a;">{{ $src['name'] }}</strong>
+                                                            </div>
+                                                        @endforeach
+                                                        <small class="text-muted" style="font-size: 10.5px;">Multiple Sources ({{ $uniqueSources->count() }})</small>
+                                                    </div>
+                                                @elseif($transfer->fromWarehouse)
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <i class="fas fa-warehouse text-primary"></i>
+                                                        <div>
+                                                            <strong style="color: #0f172a;">{{ $transfer->fromWarehouse->warehouse_name }}</strong>
+                                                            <small class="text-muted d-block" style="font-size: 10.5px;">Warehouse</small>
+                                                        </div>
+                                                    </div>
+                                                @elseif($transfer->fromBranch)
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <i class="fas fa-store text-warning"></i>
+                                                        <div>
+                                                            <strong style="color: #0f172a;">{{ $transfer->fromBranch->name ?? $transfer->fromBranch->branch_name ?? 'Branch #' . $transfer->fromBranch->id }}</strong>
+                                                            <small class="text-muted d-block" style="font-size: 10.5px;">Branch</small>
+                                                        </div>
+                                                    </div>
+                                                @else
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+
+                                            <!-- Destination -->
+                                            <td style="padding: 12px 14px; vertical-align: middle;">
+                                                @if($transfer->toWarehouse)
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <i class="fas fa-warehouse text-primary"></i>
+                                                        <div>
+                                                            <strong style="color: #0f172a;">{{ $transfer->toWarehouse->warehouse_name }}</strong>
+                                                            <small class="text-muted d-block" style="font-size: 10.5px;">Warehouse</small>
+                                                        </div>
+                                                    </div>
+                                                @elseif($transfer->toBranch)
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <i class="fas fa-store text-warning"></i>
+                                                        <div>
+                                                            <strong style="color: #0f172a;">{{ $transfer->toBranch->name ?? $transfer->toBranch->branch_name ?? 'Branch #' . $transfer->toBranch->id }}</strong>
+                                                            <small class="text-muted d-block" style="font-size: 10.5px;">Branch</small>
+                                                        </div>
+                                                    </div>
+                                                @elseif($transfer->to_shop)
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <i class="fas fa-shopping-bag text-success"></i>
+                                                        <div>
+                                                            <strong style="color: #0f172a;">Shop/Branch</strong>
+                                                            <small class="text-muted d-block" style="font-size: 10.5px;">Direct Main Shop</small>
+                                                        </div>
+                                                    </div>
+                                                @else
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+
+                                            <!-- Product -->
+                                            <td style="padding: 12px 14px; vertical-align: middle;">
+                                                @if($group->product_count > 1)
+                                                    <strong style="color: #0f172a;">
+                                                        <span class="badge badge-primary mr-1" style="background: var(--coa-navy);">{{ $group->product_count }}</span>
+                                                        Products
+                                                    </strong>
+                                                    <small class="text-muted d-block" style="font-size: 11px;">Click Details to view all items</small>
+                                                @else
+                                                    <strong style="color: #0f172a;">{{ $transfer->product->item_name ?? 'N/A' }}</strong>
+                                                    <small class="text-muted d-block" style="font-family: monospace; font-size: 11px;">Code: {{ $transfer->product->item_code ?? 'N/A' }}</small>
+                                                @endif
+                                            </td>
+
+                                            <!-- Quantity -->
+                                            <td style="padding: 12px 14px; vertical-align: middle; text-align: right;">
+                                                <span style="background: #ecfdf5; color: #047857; padding: 4px 10px; border-radius: 4px; font-weight: 800; font-family: monospace; font-size: 13px; border: 1px solid #a7f3d0;">
+                                                    {{ number_format($group->total_quantity) }} Units
+                                                </span>
+                                            </td>
+
+                                            <!-- Date & Time -->
+                                            <td style="padding: 12px 14px; vertical-align: middle;">
+                                                <div class="font-weight-bold text-dark">{{ $transferDisplayDate->format('d M Y') }}</div>
+                                                <small class="text-muted">{{ $transferDisplayDate->format('H:i') }}</small>
+                                            </td>
+
+                                            <!-- Actions -->
+                                            <td style="padding: 12px 14px; vertical-align: middle; text-align: center;">
+                                                <button type="button" class="btn btn-sm btn-info text-white font-weight-bold px-2 py-1"
+                                                        data-toggle="modal" data-target="#groupTransferModal{{ $loop->iteration }}"
+                                                        title="View Details" style="font-size: 11px; border-radius: 4px;">
+                                                    <i class="fas fa-info-circle mr-1"></i> Details
+                                                </button>
+
+                                                <!-- Modal for Grouped Transfer Details -->
+                                                <div class="modal fade" id="groupTransferModal{{ $loop->iteration }}" tabindex="-1" aria-hidden="true" style="text-align: left;">
+                                                    <div class="modal-dialog modal-lg modal-dialog-centered">
+                                                        <div class="modal-content border-0 shadow" style="border-radius: 10px; overflow: hidden;">
+                                                            <div class="modal-header text-white" style="background: linear-gradient(135deg, var(--coa-navy-dark) 0%, var(--coa-navy) 100%);">
+                                                                <h6 class="modal-title font-weight-bold mb-0">
+                                                                    <i class="fas fa-exchange-alt mr-1"></i> Transfer Details ({{ $group->product_count }} {{ $group->product_count > 1 ? 'Products' : 'Product' }})
+                                                                </h6>
+                                                                <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                                                                    <span aria-hidden="true">&times;</span>
+                                                                </button>
+                                                            </div>
+                                                            <div class="modal-body p-4 bg-white">
+                                                                <div class="row mb-3">
+                                                                    <div class="col-md-6 mb-2">
+                                                                        <div class="text-muted font-weight-bold small">From (Source):</div>
+                                                                        <div class="text-dark font-weight-bold">
+                                                                            @if($uniqueSources->count() > 0)
+                                                                                @foreach($uniqueSources as $src)
+                                                                                    <span class="mr-2 d-inline-block">
+                                                                                        <i class="fas {{ $src['type'] === 'warehouse' ? 'fa-warehouse text-info' : 'fa-store text-warning' }} mr-1"></i>{{ $src['name'] }}
+                                                                                    </span>
+                                                                                @endforeach
+                                                                            @else
+                                                                                N/A
+                                                                            @endif
+                                                                        </div>
+                                                                    </div>
+                                                                    <div class="col-md-6 mb-2">
+                                                                        <div class="text-muted font-weight-bold small">To (Destination):</div>
+                                                                        <div class="text-dark font-weight-bold">
+                                                                            @if($transfer->toWarehouse)
+                                                                                <i class="fas fa-warehouse text-info mr-1"></i> {{ $transfer->toWarehouse->warehouse_name }}
+                                                                            @elseif($transfer->toBranch)
+                                                                                <i class="fas fa-store text-warning mr-1"></i> {{ $transfer->toBranch->name ?? $transfer->toBranch->branch_name ?? 'Branch #' . $transfer->toBranch->id }}
+                                                                            @elseif($transfer->to_shop)
+                                                                                <i class="fas fa-shopping-bag text-success mr-1"></i> Branch Main Shop
+                                                                            @else
+                                                                                N/A
+                                                                            @endif
+                                                                        </div>
+                                                                    </div>
+                                                                    <div class="col-md-6 mb-2">
+                                                                        <div class="text-muted font-weight-bold small">Transfer Date:</div>
+                                                                        <div class="text-dark">{{ $transferDisplayDate->format('d M Y, h:i A') }}</div>
+                                                                    </div>
+                                                                    <div class="col-md-6 mb-2">
+                                                                        <div class="text-muted font-weight-bold small">Total Quantity:</div>
+                                                                        <div>
+                                                                            <span class="badge badge-success font-weight-bold px-3 py-1" style="font-size: 12px;">{{ number_format($group->total_quantity) }} units</span>
+                                                                        </div>
+                                                                    </div>
+                                                                    @if($transfer->remarks)
+                                                                    <div class="col-12 mt-1">
+                                                                        <div class="text-muted font-weight-bold small">Remarks:</div>
+                                                                        <div class="text-dark font-italic">{{ $transfer->remarks }}</div>
+                                                                    </div>
+                                                                    @endif
+                                                                </div>
+
+                                                                <div class="table-responsive">
+                                                                    <table class="table table-sm table-bordered mb-0" style="font-size: 12.5px;">
+                                                                        <thead style="background: #f8fafc;">
+                                                                            <tr>
+                                                                                <th class="text-muted small font-weight-bold">#</th>
+                                                                                <th class="text-muted small font-weight-bold">Source</th>
+                                                                                <th class="text-muted small font-weight-bold">Product</th>
+                                                                                <th class="text-muted small font-weight-bold">Item Code</th>
+                                                                                <th class="text-muted small font-weight-bold">Brand</th>
+                                                                                <th class="text-muted small font-weight-bold text-right">Quantity</th>
+                                                                            </tr>
+                                                                        </thead>
+                                                                        <tbody>
+                                                                            @foreach($group->items as $item)
+                                                                            <tr>
+                                                                                <td>{{ $loop->iteration }}</td>
+                                                                                <td>
+                                                                                    @if($item->fromWarehouse)
+                                                                                        <span class="text-dark"><i class="fas fa-warehouse text-info mr-1"></i>{{ $item->fromWarehouse->warehouse_name }}</span>
+                                                                                    @elseif($item->fromBranch)
+                                                                                        <span class="text-dark"><i class="fas fa-store text-warning mr-1"></i>{{ $item->fromBranch->name ?? $item->fromBranch->branch_name ?? 'Branch #' . $item->fromBranch->id }}</span>
+                                                                                    @else
+                                                                                        N/A
+                                                                                    @endif
+                                                                                </td>
+                                                                                <td class="font-weight-bold text-dark">{{ $item->product->item_name ?? 'N/A' }}</td>
+                                                                                <td class="font-monospace">{{ $item->product->item_code ?? 'N/A' }}</td>
+                                                                                <td>{{ $item->product->brand->brand_name ?? $item->product->brand->name ?? 'N/A' }}</td>
+                                                                                <td class="text-right font-weight-bold text-success">{{ number_format($item->quantity) }} units</td>
+                                                                            </tr>
+                                                                            @endforeach
+                                                                        </tbody>
+                                                                    </table>
+                                                                </div>
+                                                            </div>
+                                                            <div class="modal-footer bg-light p-2">
+                                                                <button type="button" class="btn btn-sm btn-secondary font-weight-bold px-3" data-dismiss="modal">Close</button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                        @endforeach
+                                    @else
+                                        @foreach($transfers as $transfer)
                                     <tr style="border-bottom: 1px solid #f1f5f9;">
                                         <td style="padding: 12px 14px; vertical-align: middle; font-weight: 700; color: #64748b;">{{ $loop->iteration }}</td>
                                         
@@ -409,6 +652,7 @@
                                         </td>
                                     </tr>
                                     @endforeach
+                                    @endif
                                 </tbody>
                             </table>
                         </div>

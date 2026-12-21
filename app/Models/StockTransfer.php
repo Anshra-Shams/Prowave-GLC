@@ -18,6 +18,7 @@ class StockTransfer extends Model
         'quantity',
         'transfer_date',
         'remarks',
+        'transfer_group_id',
         // New fields for approval workflow
         'status',
         'stock_request_id',

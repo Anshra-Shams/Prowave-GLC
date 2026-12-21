@@ -14,8 +14,13 @@ use App\Http\Controllers\Concerns\BranchScope;
 class StockTransferController extends Controller
 {
     use BranchScope;
-    public function index() {
-        $query = StockTransfer::with(['fromWarehouse', 'toWarehouse', 'fromBranch', 'toBranch', 'product']);
+    public function index(Request $request) {
+        $viewMode = $request->get('view', 'grouped');
+        if (!in_array($viewMode, ['grouped', 'detailed'])) {
+            $viewMode = 'grouped';
+        }
+
+        $query = StockTransfer::with(['fromWarehouse', 'toWarehouse', 'fromBranch', 'toBranch', 'product.brand']);
 
         if (auth()->check() && !auth()->user()->hasRole('super admin')) {
             $branchId = (int) (auth()->user()->branch_id ?? 0);
@@ -26,7 +31,33 @@ class StockTransferController extends Controller
         }
 
         $transfers = $query->latest('id')->get();
-        return view('admin_panel.warehouses.stock_transfers.index', compact('transfers'));
+
+        $groupedTransfers = $transfers->groupBy(function ($item) {
+            if (!empty($item->transfer_group_id)) {
+                return $item->transfer_group_id;
+            }
+
+            $dt = $item->transfer_date ?? $item->created_at;
+            $timestamp = $dt ? \Carbon\Carbon::parse($dt)->format('Y-m-d H:i:s') : 'no_date_' . $item->id;
+
+            return 'legacy_' . implode('|', [
+                $timestamp,
+                $item->to_warehouse_id ?? '',
+                $item->to_branch_id ?? '',
+                (int) ($item->to_shop ?? 0),
+                $item->remarks ?? '',
+            ]);
+        })->map(function ($items, $groupKey) {
+            return (object) [
+                'group_key'      => $groupKey,
+                'first'          => $items->first(),
+                'items'          => $items,
+                'product_count'  => $items->count(),
+                'total_quantity' => $items->sum('quantity'),
+            ];
+        })->values();
+
+        return view('admin_panel.warehouses.stock_transfers.index', compact('transfers', 'groupedTransfers', 'viewMode'));
     }
 
     public function create() {
@@ -135,6 +166,8 @@ class StockTransferController extends Controller
                 $products, $quantities, $fromLocations,
                 $toShop, $toWarehouseId, $branchId, $remarks, $transferDateTime
             ) {
+                $transferGroupId = (string) \Illuminate\Support\Str::uuid();
+
                 foreach ($products as $index => $productId) {
                     if (!$productId) continue;
 
@@ -206,6 +239,7 @@ class StockTransferController extends Controller
                         'product_id'        => $productId,
                         'quantity'          => $qty,
                         'remarks'           => $remarks,
+                        'transfer_group_id' => $transferGroupId,
                         'transfer_date'     => $transferDateTime,
                         'created_at'        => $transferDateTime,
                     ]);
