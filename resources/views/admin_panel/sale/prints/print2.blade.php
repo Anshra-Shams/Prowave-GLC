@@ -41,6 +41,7 @@
             border: 1px solid #333333;
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
             font-size: 11px;
+            font-weight: bold;
         }
 
         /* Top Action Bar (Screen Only) */
@@ -118,14 +119,14 @@
 
         .receipt-tagline {
             font-size: 11px;
-            font-weight: normal;
+            font-weight: bold;
             margin-top: 2px;
             text-align: center;
         }
 
         .receipt-sub-desc {
             font-size: 11px;
-            font-weight: normal;
+            font-weight: bold;
             line-height: 1.3;
             margin: 2px auto 0 auto;
             text-align: center;
@@ -240,7 +241,7 @@
         .receipt-items-table th {
             font-size: 10.5px;
             font-weight: bold;
-            padding: 3px 0 !important;
+            padding: 4px 0 !important;
             border-top: 1px dashed #000000 !important;
             border-bottom: 1px dashed #000000 !important;
             line-height: 1.25 !important;
@@ -248,12 +249,16 @@
 
         .receipt-items-table tr td,
         .receipt-items-table td {
-            padding: 3px 0 !important;
+            padding: 6px 0 !important;
             font-size: 11px;
-            font-weight: normal;
+            font-weight: bold;
             vertical-align: top !important;
-            line-height: 1.25 !important;
-            border-bottom: 1px dashed #000000 !important;
+            line-height: 1.3 !important;
+            border-bottom: none !important;
+            background-image: linear-gradient(to right, #000000 45%, rgba(255, 255, 255, 0) 0%);
+            background-position: bottom;
+            background-size: 8px 1px;
+            background-repeat: repeat-x;
         }
 
         .col-sr { width: 6%; text-align: left; }
