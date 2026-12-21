@@ -249,7 +249,7 @@
 
         .receipt-items-table tr td,
         .receipt-items-table td {
-            padding: 20px 0 !important;
+            padding: 10px 0 !important;
             font-size: 11px;
             font-weight: bold;
             vertical-align: top !important;
@@ -528,14 +528,14 @@
                             }
                         @endphp
                         <tr>
-                            <td class="col-sr">{{ $sr++ }}</td>
-                            <td class="col-desc">{{ $pName }}</td>
-                            <td class="col-qty">{{ $qtyDisplay }}@if(!empty($unitDisplay) && strtolower($unitDisplay) !== 'pcs') {{ $unitDisplay }}@endif</td>
+                            <td class="col-sr" style="padding: 5px 0 !important;">{{ $sr++ }}</td>
+                            <td class="col-desc" style="padding: 5px 0 !important;">{{ $pName }}</td>
+                            <td class="col-qty" style="padding: 5px 0 !important;">{{ $qtyDisplay }}@if(!empty($unitDisplay) && strtolower($unitDisplay) !== 'pcs') {{ $unitDisplay }}@endif</td>
                             @php
                                 $hasDec = (round($rate, 2) != round($rate, 0)) || (round($amt, 2) != round($amt, 0));
                             @endphp
-                            <td class="col-rate">{{ $hasDec ? number_format($rate, 2) : number_format($rate, 0) }}</td>
-                            <td class="col-amt">{{ $hasDec ? number_format($amt, 2) : number_format($amt, 0) }}</td>
+                            <td class="col-rate" style="padding: 5px 0 !important;">{{ $hasDec ? number_format($rate, 2) : number_format($rate, 0) }}</td>
+                            <td class="col-amt" style="padding: 5px 0 !important;">{{ $hasDec ? number_format($amt, 2) : number_format($amt, 0) }}</td>
                         </tr>
                     @endforeach
                 @endif
