@@ -692,13 +692,43 @@
                         </div>
                         <div class="mb-2" id="resolutionBlock" style="display:none;">
                             <label class="small font-weight-bold">Resolution Type</label>
-                            <select name="resolution_type" class="form-control form-control-sm">
+                            <select name="resolution_type" id="resolutionTypeSelect" class="form-control form-control-sm">
                                 <option value="none">Not Specified</option>
                                 <option value="exchanged">Product Exchanged</option>
                                 <option value="repaired">Product Repaired</option>
                                 <option value="refunded">Refunded</option>
                                 <option value="pending_stock">Pending Stock</option>
                             </select>
+
+                            <div id="refundExchangeBlock" class="mt-2 p-2 border rounded bg-light" style="display:none;">
+                                <div class="small font-weight-bold text-primary mb-2">
+                                    <i class="fas fa-sync-alt mr-1"></i>Refund & Clean Stock Exchange
+                                </div>
+                                <div class="mb-2">
+                                    <label class="small font-weight-bold mb-1">Returned Product (Add to Clean Stock)</label>
+                                    <div class="d-flex gap-1">
+                                        <select name="refund_return_product_id" class="form-control form-control-sm select2-refund">
+                                            <option value="">-- None --</option>
+                                            @foreach($productsList as $p)
+                                                <option value="{{ $p->id }}" {{ $complaint->product_id == $p->id ? 'selected' : '' }}>{{ $p->item_name }} ({{ $p->item_code }})</option>
+                                            @endforeach
+                                        </select>
+                                        <input type="number" name="refund_return_qty" class="form-control form-control-sm" style="width:70px;" value="1" min="0.01" step="0.01" placeholder="Qty">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="small font-weight-bold mb-1">Given Product (Deduct from Clean Stock)</label>
+                                    <div class="d-flex gap-1">
+                                        <select name="refund_issue_product_id" class="form-control form-control-sm select2-refund">
+                                            <option value="">-- None --</option>
+                                            @foreach($productsList as $p)
+                                                <option value="{{ $p->id }}">{{ $p->item_name }} ({{ $p->item_code }})</option>
+                                            @endforeach
+                                        </select>
+                                        <input type="number" name="refund_issue_qty" class="form-control form-control-sm" style="width:70px;" value="1" min="0.01" step="0.01" placeholder="Qty">
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                         <div class="mb-2">
                             <label class="small font-weight-bold">Notes</label>
@@ -751,7 +781,13 @@
 <script>
 $(document).ready(function() {
 
-    // Show resolution block when status is resolved/closed
+    // Hide refund exchange block if resolution type changes away from refunded
+    $('#resolutionTypeSelect').on('change', function() {
+        if ($(this).val() !== 'refunded') {
+            $('#refundExchangeBlock').hide();
+        }
+    });
+
     $('#newStatusSelect').on('change', function() {
         if (['resolved', 'closed'].includes($(this).val())) {
             $('#resolutionBlock').slideDown(200);
@@ -763,6 +799,18 @@ $(document).ready(function() {
     // AJAX status change
     $('#statusChangeForm').on('submit', function(e) {
         e.preventDefault();
+        if ($('#resolutionTypeSelect').val() === 'refunded' && $('#refundExchangeBlock').is(':hidden')) {
+            $('#refundExchangeBlock').slideDown(200, function() {
+                if ($.fn.select2) {
+                    $('.select2-refund').select2({
+                        width: '100%',
+                        placeholder: '-- Search Product --',
+                        allowClear: true
+                    });
+                }
+            });
+            return;
+        }
         const data = $(this).serialize();
         $.ajax({
             url: '/complaints/{{ $complaint->id }}/status',

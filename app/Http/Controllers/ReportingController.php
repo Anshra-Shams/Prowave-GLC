@@ -4720,8 +4720,18 @@ class ReportingController extends Controller
         }
         $compRepBefore = (float) $compRepBeforeQuery->sum('complaint_replacements.quantity');
 
+        // J. Complaint Refund Clean Stock Return (IN) & Issue (OUT) before start_date
+        $compRefundBeforeQuery = DB::table('stock_movements')
+            ->where('product_id', $productId)
+            ->whereIn('ref_type', ['COMPLAINT_REFUND_RETURN', 'COMPLAINT_REFUND_ISSUE'])
+            ->where('created_at', '<', $startDt);
+        if ($branchId !== 'all' && !empty($branchId)) {
+            $compRefundBeforeQuery->where('branch_id', $branchId);
+        }
+        $compRefundNetBefore = (float) ($compRefundBeforeQuery->selectRaw("SUM(CASE WHEN type = 'in' THEN qty ELSE -qty END) as net")->value('net') ?? 0);
+
         // Total Net Opening Stock Qty before start_date (Row #0) & Card Opening (including in-range opening)
-        $rowOpeningQty = ($openingInitial + $purchasesBefore + $saleReturnsBefore + $transInBefore)
+        $rowOpeningQty = ($openingInitial + $purchasesBefore + $saleReturnsBefore + $transInBefore + $compRefundNetBefore)
                        - ($salesBefore + $purReturnsBefore + $transOutBefore + $damagedBefore + $compRepBefore);
         $rowOpeningValue = $rowOpeningQty * $costPerPiece;
 
@@ -5345,6 +5355,38 @@ class ReportingController extends Controller
                 'out_price'     => $costPerPiece,
                 'out_total'     => $rQty * $costPerPiece,
                 'remarks'       => 'Replacement issued for complaint',
+            ];
+        }
+
+        // I. Complaint Refund Clean Stock Return (IN) & Issue (OUT) in date range
+        $compRefundRangeQuery = DB::table('stock_movements')
+            ->leftJoin('complaints', 'stock_movements.ref_id', '=', 'complaints.id')
+            ->where('stock_movements.product_id', $productId)
+            ->whereIn('stock_movements.ref_type', ['COMPLAINT_REFUND_RETURN', 'COMPLAINT_REFUND_ISSUE'])
+            ->whereBetween('stock_movements.created_at', [$startDt, $endDt])
+            ->select('stock_movements.*', 'complaints.complaint_no');
+        if ($branchId !== 'all' && !empty($branchId)) {
+            $compRefundRangeQuery->where('stock_movements.branch_id', $branchId);
+        }
+        foreach ($compRefundRangeQuery->get() as $crf) {
+            $cQty = (float) $crf->qty;
+            $isIn = $crf->type === 'in';
+            $events[] = [
+                'datetime'      => $crf->created_at,
+                'date'          => date('d-M-Y H:i', strtotime($crf->created_at)),
+                'type'          => $isIn ? 'Refund In' : 'Refund Out',
+                'badge'         => $isIn ? 'badge-success' : 'badge-warning',
+                'icon'          => $isIn ? 'fa-undo' : 'fa-exchange-alt',
+                'ref_no'        => 'CMP-REF-' . $crf->ref_id,
+                'party'         => 'Complaint #' . ($crf->complaint_no ?? $crf->ref_id),
+                'warehouse'     => 'Main Store',
+                'in_qty'        => $isIn ? $cQty : 0,
+                'in_price'      => $isIn ? $costPerPiece : 0,
+                'in_total'      => $isIn ? ($cQty * $costPerPiece) : 0,
+                'out_qty'       => $isIn ? 0 : $cQty,
+                'out_price'     => $isIn ? 0 : $costPerPiece,
+                'out_total'     => $isIn ? 0 : ($cQty * $costPerPiece),
+                'remarks'       => $isIn ? 'Returned to clean stock' : 'Issued from clean stock',
             ];
         }
 

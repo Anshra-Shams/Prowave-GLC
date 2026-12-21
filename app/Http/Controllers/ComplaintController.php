@@ -443,32 +443,115 @@ class ComplaintController extends Controller
         $oldStatus = $complaint->status;
 
         $request->validate([
-            'status'           => 'required|in:pending,in_progress,resolved,closed',
-            'resolution_type'  => 'nullable|in:exchanged,repaired,refunded,pending_stock,none',
-            'resolution_notes' => 'nullable|string',
+            'status'                   => 'required|in:pending,in_progress,resolved,closed',
+            'resolution_type'          => 'nullable|in:exchanged,repaired,refunded,pending_stock,none',
+            'resolution_notes'         => 'nullable|string',
+            'refund_return_product_id' => 'nullable|exists:products,id',
+            'refund_return_qty'        => 'nullable|numeric|min:0.01',
+            'refund_issue_product_id'  => 'nullable|exists:products,id',
+            'refund_issue_qty'         => 'nullable|numeric|min:0.01',
         ]);
 
-        $complaint->update([
-            'status'           => $request->status,
-            'resolution_type'  => $request->resolution_type ?? $complaint->resolution_type,
-            'resolution_notes' => $request->resolution_notes ?? $complaint->resolution_notes,
-            'resolved_date'    => in_array($request->status, ['resolved', 'closed']) ? now() : $complaint->resolved_date,
-            'resolved_by'      => in_array($request->status, ['resolved', 'closed']) ? Auth::id() : $complaint->resolved_by,
-        ]);
+        try {
+            DB::transaction(function () use ($request, $complaint, $oldStatus) {
+                $branchId = $complaint->branch_id;
+                $extraNotes = [];
 
-        ComplaintStatusLog::create([
-            'complaint_id' => $complaint->id,
-            'old_status'   => $oldStatus,
-            'new_status'   => $request->status,
-            'notes'        => $request->notes ?? "Status changed to {$request->status}.",
-            'changed_by'   => Auth::id(),
-        ]);
+                if ($request->resolution_type === 'refunded') {
+                    // 1. Returned product goes into clean shop stock (NOT damaged_stocks)
+                    if ($request->filled('refund_return_product_id') && (float) $request->refund_return_qty > 0) {
+                        $returnProductId = (int) $request->refund_return_product_id;
+                        $returnQty       = (float) $request->refund_return_qty;
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Status updated successfully.',
-            'status'  => $request->status,
-        ]);
+                        $returnStock = WarehouseStock::lockForUpdate()->firstOrCreate([
+                            'branch_id'    => $branchId,
+                            'warehouse_id' => null,
+                            'product_id'   => $returnProductId,
+                        ], [
+                            'quantity' => 0,
+                        ]);
+                        $returnStock->quantity = (float) $returnStock->quantity + $returnQty;
+                        $returnStock->save();
+
+                        StockMovement::create([
+                            'branch_id'  => $branchId,
+                            'product_id' => $returnProductId,
+                            'type'       => 'in',
+                            'qty'        => $returnQty,
+                            'ref_type'   => 'COMPLAINT_REFUND_RETURN',
+                            'ref_id'     => $complaint->id,
+                            'note'       => "Returned to clean stock from Complaint #{$complaint->complaint_no} (Refund)",
+                        ]);
+
+                        $extraNotes[] = "Returned to clean stock (Product #{$returnProductId}, Qty: {$returnQty})";
+                    }
+
+                    // 2. Given/exchanged product is deducted from clean shop stock
+                    if ($request->filled('refund_issue_product_id') && (float) $request->refund_issue_qty > 0) {
+                        $issueProductId = (int) $request->refund_issue_product_id;
+                        $issueQty       = (float) $request->refund_issue_qty;
+
+                        $issueStock = WarehouseStock::lockForUpdate()
+                            ->where('branch_id', $branchId)
+                            ->whereNull('warehouse_id')
+                            ->where('product_id', $issueProductId)
+                            ->first();
+
+                        if (!$issueStock || (float) $issueStock->quantity < $issueQty) {
+                            $avail = $issueStock ? (float) $issueStock->quantity : 0;
+                            throw new \Exception("Insufficient clean shop stock for given product (Available: {$avail}, Required: {$issueQty}).");
+                        }
+
+                        $issueStock->quantity = (float) $issueStock->quantity - $issueQty;
+                        $issueStock->save();
+
+                        StockMovement::create([
+                            'branch_id'  => $branchId,
+                            'product_id' => $issueProductId,
+                            'type'       => 'out',
+                            'qty'        => $issueQty,
+                            'ref_type'   => 'COMPLAINT_REFUND_ISSUE',
+                            'ref_id'     => $complaint->id,
+                            'note'       => "Issued from clean stock for Complaint #{$complaint->complaint_no} (Refund Exchange)",
+                        ]);
+
+                        $extraNotes[] = "Issued from clean stock (Product #{$issueProductId}, Qty: {$issueQty})";
+                    }
+                }
+
+                $complaint->update([
+                    'status'           => $request->status,
+                    'resolution_type'  => $request->resolution_type ?? $complaint->resolution_type,
+                    'resolution_notes' => $request->resolution_notes ?? $complaint->resolution_notes,
+                    'resolved_date'    => in_array($request->status, ['resolved', 'closed']) ? now() : $complaint->resolved_date,
+                    'resolved_by'      => in_array($request->status, ['resolved', 'closed']) ? Auth::id() : $complaint->resolved_by,
+                ]);
+
+                $logNote = $request->notes ?? "Status changed to {$request->status}.";
+                if (!empty($extraNotes)) {
+                    $logNote .= ' | ' . implode(' | ', $extraNotes);
+                }
+
+                ComplaintStatusLog::create([
+                    'complaint_id' => $complaint->id,
+                    'old_status'   => $oldStatus,
+                    'new_status'   => $request->status,
+                    'notes'        => $logNote,
+                    'changed_by'   => Auth::id(),
+                ]);
+            });
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Status updated successfully.',
+                'status'  => $request->status,
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
     }
 
     // ─── WhatsApp Share Link ──────────────────────────────────────
