@@ -4517,7 +4517,7 @@ class ReportingController extends Controller
             ->join('purchases', 'purchase_items.purchase_id', '=', 'purchases.id')
             ->where('purchase_items.product_id', $productId)
             ->whereNull('purchases.deleted_at')
-            ->where('purchases.created_at', '<', $startDt);
+            ->whereRaw('COALESCE(purchases.purchase_date, purchases.created_at) < ?', [$startDt]);
         if ($variantId) {
             $purBeforeQuery->where('purchase_items.variant_id', $variantId);
         }
@@ -4850,7 +4850,7 @@ class ReportingController extends Controller
             ->leftJoin('product_variants as pv', 'purchase_items.variant_id', '=', 'pv.id')
             ->where('purchase_items.product_id', $productId)
             ->whereNull('purchases.deleted_at')
-            ->whereBetween('purchases.created_at', [$startDt, $endDt]);
+            ->whereRaw('COALESCE(purchases.purchase_date, purchases.created_at) BETWEEN ? AND ?', [$startDt, $endDt]);
         if ($variantId) {
             $purRangeQuery->where('purchase_items.variant_id', $variantId);
         }
@@ -4870,6 +4870,7 @@ class ReportingController extends Controller
         }
         $purRangeQuery->select(
             'purchases.created_at',
+            'purchases.purchase_date',
             'purchases.invoice_no',
             'purchases.vendor_name',
             'vendors.name as vendor_db_name',
@@ -4892,9 +4893,10 @@ class ReportingController extends Controller
             $pQty = $isCartonProd ? Product::parseCartonQtyToPieces($effectivePurQty, $pMult, 'ctn') : ((float) $effectivePurQty * $pMult);
             $pTotal = (float) ($pur->line_total > 0 ? $pur->line_total : ($pQty * $costPerPiece));
             $pPrice = $pQty > 0 ? ($pTotal / $pQty) : $costPerPiece;
+            $purDateTime = !empty($pur->purchase_date) ? ($pur->purchase_date . ' 00:00:00') : $pur->created_at;
             $events[] = [
-                'datetime'      => $pur->created_at,
-                'date'          => date('d-M-Y H:i', strtotime($pur->created_at)),
+                'datetime'      => $purDateTime,
+                'date'          => date('d-M-Y H:i', strtotime($purDateTime)),
                 'type'          => 'Purchase (Inward)',
                 'badge'         => 'badge-success',
                 'icon'          => 'fa-cart-plus',
