@@ -4396,6 +4396,8 @@ class ReportingController extends Controller
         }
         $branchId    = $request->input('branch_id', 'all');
         $warehouseId = $request->input('warehouse_id', 'all');
+        $isShopOnly  = ($warehouseId === 'shop');
+        $isSpecificWh = ($warehouseId !== 'all' && !$isShopOnly && !empty($warehouseId));
         $startDate   = $request->input('start_date');
         $endDate     = $request->input('end_date');
 
@@ -4479,7 +4481,8 @@ class ReportingController extends Controller
                         ->where('product_id', $productId)
                         ->where('variant_id', $variantId)
                         ->when($branchId !== 'all' && !empty($branchId), fn($q) => $q->where('branch_id', $branchId))
-                        ->when($warehouseId !== 'all' && !empty($warehouseId), fn($q) => $q->where('warehouse_id', $warehouseId));
+                        ->when($isSpecificWh, fn($q) => $q->where('warehouse_id', $warehouseId))
+                        ->when($isShopOnly, fn($q) => $q->where(fn($sub) => $sub->whereNull('warehouse_id')->orWhere('warehouse_id', 0)));
                     if ($product->created_at <= $endDt) {
                         $fallbackOpening = (float) $wsAlloc->sum('quantity');
                     }
@@ -4498,10 +4501,10 @@ class ReportingController extends Controller
             }
         }
 
-        // Scope opening stock to the selected warehouse when a specific warehouse is filtered
+        // Scope opening stock to the selected warehouse (or shop) when a specific location is filtered
         $whShare = null;
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
-            $whShare = $this->getWarehouseOpeningShare($product, $variantId, $branchId, (int)$warehouseId, $dcSaleIds, $ppp, $isCartonProd);
+        if ($isSpecificWh || $isShopOnly) {
+            $whShare = $this->getWarehouseOpeningShare($product, $variantId, $branchId, $isShopOnly ? null : (int)$warehouseId, $dcSaleIds, $ppp, $isCartonProd);
             if ($whShare !== null) {
                 $openingBeforeStart = round($openingBeforeStart * $whShare, 4);
                 $openingInRange     = round($openingInRange * $whShare, 4);
@@ -4521,10 +4524,15 @@ class ReportingController extends Controller
         if ($branchId !== 'all' && !empty($branchId)) {
             $purBeforeQuery->where('purchases.branch_id', $branchId);
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $purBeforeQuery->where(function ($q) use ($warehouseId) {
                 $q->where('purchase_items.warehouse_id', $warehouseId)
                   ->orWhere('purchases.warehouse_id', $warehouseId);
+            });
+        } elseif ($isShopOnly) {
+            $purBeforeQuery->where(function ($q) {
+                $q->where(fn($sub) => $sub->whereNull('purchase_items.warehouse_id')->orWhere('purchase_items.warehouse_id', 0))
+                  ->where(fn($sub) => $sub->whereNull('purchases.warehouse_id')->orWhere('purchases.warehouse_id', 0));
             });
         }
         $purchasesBefore = 0;
@@ -4536,8 +4544,8 @@ class ReportingController extends Controller
 
         // C. Sales Returns before start_date
         $srBranchFilter = ($branchId !== 'all' && !empty($branchId)) ? [(int)$branchId] : [];
-        $srWhFilter = ($warehouseId !== 'all' && !empty($warehouseId)) ? (int)$warehouseId : null;
-        $saleReturnBeforeQuery = $this->buildProductSaleReturnQuery($product, $srBranchFilter, $srWhFilter)
+        $srWhFilter = $isShopOnly ? 0 : ($isSpecificWh ? (int)$warehouseId : null);
+        $saleReturnBeforeQuery = $this->buildProductSaleReturnQuery($product, $srBranchFilter, $isSpecificWh ? (int)$warehouseId : null)
             ->where('sales_returns.created_at', '<', $startDt);
         $saleReturnsBefore = 0;
         foreach ($saleReturnBeforeQuery->select('sales_returns.*')->get() as $srb) {
@@ -4551,7 +4559,7 @@ class ReportingController extends Controller
 
         // D. Stock Transfers In before start_date
         $transInBefore = 0;
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $transInBefore = (float) DB::table('stock_transfers')
                 ->where('product_id', $productId)
                 ->where('to_warehouse_id', $warehouseId)
@@ -4598,8 +4606,10 @@ class ReportingController extends Controller
         if ($branchId !== 'all' && !empty($branchId)) {
             $saleBeforeQuery->where('sales.branch_id', $branchId);
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $saleBeforeQuery->where('sale_items.warehouse_id', $warehouseId);
+        } elseif ($isShopOnly) {
+            $saleBeforeQuery->where(fn($q) => $q->whereNull('sale_items.warehouse_id')->orWhere('sale_items.warehouse_id', 0));
         }
         $salesBefore = 0;
         foreach ($saleBeforeQuery->select('sale_items.sales_qty', 'sale_items.sale_unit')->get() as $sb) {
@@ -4619,10 +4629,15 @@ class ReportingController extends Controller
                   ->orWhere('warehouse_orders.branch_id', $branchId);
             });
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $gpBeforeQuery->where(function ($q) use ($warehouseId) {
                 $q->where('outward_gatepasses.warehouse_id', $warehouseId)
                   ->orWhere('warehouse_orders.warehouse_id', $warehouseId);
+            });
+        } elseif ($isShopOnly) {
+            $gpBeforeQuery->where(function ($q) {
+                $q->where(fn($sub) => $sub->whereNull('outward_gatepasses.warehouse_id')->orWhere('outward_gatepasses.warehouse_id', 0))
+                  ->where(fn($sub) => $sub->whereNull('warehouse_orders.warehouse_id')->orWhere('warehouse_orders.warehouse_id', 0));
             });
         }
 
@@ -4651,14 +4666,16 @@ class ReportingController extends Controller
             ->join('purchase_returns', 'purchase_return_items.purchase_return_id', '=', 'purchase_returns.id')
             ->where('purchase_return_items.product_id', $productId)
             ->where('purchase_returns.created_at', '<', $startDt);
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $purReturnBeforeQuery->where('purchase_returns.warehouse_id', $warehouseId);
+        } elseif ($isShopOnly) {
+            $purReturnBeforeQuery->where(fn($q) => $q->whereNull('purchase_returns.warehouse_id')->orWhere('purchase_returns.warehouse_id', 0));
         }
         $purReturnsBefore = (float) $purReturnBeforeQuery->sum('purchase_return_items.qty');
 
         // G. Stock Transfers Out before start_date
         $transOutBefore = 0;
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $transOutBefore = (float) DB::table('stock_transfers')
                 ->where('product_id', $productId)
                 ->where('from_warehouse_id', $warehouseId)
@@ -4695,8 +4712,10 @@ class ReportingController extends Controller
         if ($branchId !== 'all' && !empty($branchId)) {
             $damagedBeforeQuery->where('branch_id', $branchId);
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $damagedBeforeQuery->where('warehouse_id', $warehouseId);
+        } elseif ($isShopOnly) {
+            $damagedBeforeQuery->where(fn($q) => $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0));
         }
         $damagedBefore = (float) $damagedBeforeQuery->sum('quantity');
 
@@ -4709,9 +4728,15 @@ class ReportingController extends Controller
         if ($branchId !== 'all' && !empty($branchId)) {
             $compRepBeforeQuery->where('complaints.branch_id', $branchId);
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $compRepBeforeQuery->where('complaint_replacements.source_location_type', 'warehouse')
                 ->where('complaint_replacements.source_warehouse_id', $warehouseId);
+        } elseif ($isShopOnly) {
+            $compRepBeforeQuery->where(function ($q) {
+                $q->where('complaint_replacements.source_location_type', '!=', 'warehouse')
+                  ->orWhereNull('complaint_replacements.source_warehouse_id')
+                  ->orWhere('complaint_replacements.source_warehouse_id', 0);
+            });
         }
         $compRepBefore = (float) $compRepBeforeQuery->sum('complaint_replacements.quantity');
 
@@ -4741,7 +4766,9 @@ class ReportingController extends Controller
         }
 
         $warehouseName = 'All Warehouses';
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isShopOnly) {
+            $warehouseName = 'Shop / Direct';
+        } elseif ($isSpecificWh) {
             $whObj = Warehouse::find($warehouseId);
             $warehouseName = $whObj ? $whObj->warehouse_name : "Warehouse #{$warehouseId}";
         }
@@ -4753,8 +4780,8 @@ class ReportingController extends Controller
 
         // A. Opening entries in date range (placed chronologically below Row #0, only for allocated warehouses)
         if ($whShare === null || $whShare > 0) {
-            $openWhLabel = ($warehouseId !== 'all' && !empty($warehouseId)) ? $warehouseName : 'Main Store';
-            if ($warehouseId === 'all' || empty($warehouseId)) {
+            $openWhLabel = ($isSpecificWh || $isShopOnly) ? $warehouseName : 'Main Store';
+            if (!$isSpecificWh && !$isShopOnly) {
                 $allocWhNames = DB::table('warehouse_stocks')
                     ->leftJoin('warehouses', 'warehouse_stocks.warehouse_id', '=', 'warehouses.id')
                     ->where('warehouse_stocks.product_id', $productId)
@@ -4830,10 +4857,15 @@ class ReportingController extends Controller
         if ($branchId !== 'all' && !empty($branchId)) {
             $purRangeQuery->where('purchases.branch_id', $branchId);
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $purRangeQuery->where(function ($q) use ($warehouseId) {
                 $q->where('purchase_items.warehouse_id', $warehouseId)
                   ->orWhere('purchases.warehouse_id', $warehouseId);
+            });
+        } elseif ($isShopOnly) {
+            $purRangeQuery->where(function ($q) {
+                $q->where(fn($sub) => $sub->whereNull('purchase_items.warehouse_id')->orWhere('purchase_items.warehouse_id', 0))
+                  ->where(fn($sub) => $sub->whereNull('purchases.warehouse_id')->orWhere('purchases.warehouse_id', 0));
             });
         }
         $purRangeQuery->select(
@@ -4894,8 +4926,10 @@ class ReportingController extends Controller
         if ($branchId !== 'all' && !empty($branchId)) {
             $saleRangeQuery->where('sales.branch_id', $branchId);
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $saleRangeQuery->where('sale_items.warehouse_id', $warehouseId);
+        } elseif ($isShopOnly) {
+            $saleRangeQuery->where(fn($q) => $q->whereNull('sale_items.warehouse_id')->orWhere('sale_items.warehouse_id', 0));
         }
         $saleRangeQuery->select(
             'sales.id as sale_id',
@@ -4978,10 +5012,15 @@ class ReportingController extends Controller
                   ->orWhere('warehouse_orders.branch_id', $branchId);
             });
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $gpRangeQuery->where(function ($q) use ($warehouseId) {
                 $q->where('outward_gatepasses.warehouse_id', $warehouseId)
                   ->orWhere('warehouse_orders.warehouse_id', $warehouseId);
+            });
+        } elseif ($isShopOnly) {
+            $gpRangeQuery->where(function ($q) {
+                $q->where(fn($sub) => $sub->whereNull('outward_gatepasses.warehouse_id')->orWhere('outward_gatepasses.warehouse_id', 0))
+                  ->where(fn($sub) => $sub->whereNull('warehouse_orders.warehouse_id')->orWhere('warehouse_orders.warehouse_id', 0));
             });
         }
 
@@ -5097,8 +5136,10 @@ class ReportingController extends Controller
             ->leftJoin('warehouses', 'purchase_returns.warehouse_id', '=', 'warehouses.id')
             ->where('purchase_return_items.product_id', $productId)
             ->whereBetween('purchase_returns.created_at', [$startDt, $endDt]);
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $purReturnQuery->where('purchase_returns.warehouse_id', $warehouseId);
+        } elseif ($isShopOnly) {
+            $purReturnQuery->where(fn($q) => $q->whereNull('purchase_returns.warehouse_id')->orWhere('purchase_returns.warehouse_id', 0));
         }
         $purReturnQuery->select(
             'purchase_returns.created_at',
@@ -5161,7 +5202,7 @@ class ReportingController extends Controller
             $toName = ($st->to_branch_name ? $st->to_branch_name . ' - ' : '') . ($st->to_wh_name ?? ($st->to_warehouse_id ? 'Warehouse #' . $st->to_warehouse_id : ($st->to_shop ? 'Shop' : 'Shop/Branch')));
             $eventDateTime = !empty($st->transfer_date) ? $st->transfer_date : $st->created_at;
 
-            if ($warehouseId !== 'all' && !empty($warehouseId)) {
+            if ($isSpecificWh) {
                 $isTransferOut = ($st->from_warehouse_id == $warehouseId);
                 $isTransferIn  = ($st->to_warehouse_id == $warehouseId);
 
@@ -5289,8 +5330,10 @@ class ReportingController extends Controller
         if ($branchId !== 'all' && !empty($branchId)) {
             $damagedRangeQuery->where('damaged_stocks.branch_id', $branchId);
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $damagedRangeQuery->where('damaged_stocks.warehouse_id', $warehouseId);
+        } elseif ($isShopOnly) {
+            $damagedRangeQuery->where(fn($q) => $q->whereNull('damaged_stocks.warehouse_id')->orWhere('damaged_stocks.warehouse_id', 0));
         }
         foreach ($damagedRangeQuery->get() as $dmg) {
             $dQty = (float) $dmg->quantity;
@@ -5328,9 +5371,15 @@ class ReportingController extends Controller
         if ($branchId !== 'all' && !empty($branchId)) {
             $compRepRangeQuery->where('complaints.branch_id', $branchId);
         }
-        if ($warehouseId !== 'all' && !empty($warehouseId)) {
+        if ($isSpecificWh) {
             $compRepRangeQuery->where('complaint_replacements.source_location_type', 'warehouse')
                 ->where('complaint_replacements.source_warehouse_id', $warehouseId);
+        } elseif ($isShopOnly) {
+            $compRepRangeQuery->where(function ($q) {
+                $q->where('complaint_replacements.source_location_type', '!=', 'warehouse')
+                  ->orWhereNull('complaint_replacements.source_warehouse_id')
+                  ->orWhere('complaint_replacements.source_warehouse_id', 0);
+            });
         }
         foreach ($compRepRangeQuery->get() as $rep) {
             $rQty = (float) $rep->quantity;
@@ -5481,7 +5530,7 @@ class ReportingController extends Controller
      * Resolve the fraction (0.0 to 1.0) of branch opening stock allocated to a specific warehouse.
      * Returns null when no warehouse_stocks rows exist for the product/branch (legacy fallback).
      */
-    private function getWarehouseOpeningShare(Product $product, ?int $variantId, $branchId, int $warehouseId, array $dcSaleIds, float $ppp, bool $isCartonProd): ?float
+    private function getWarehouseOpeningShare(Product $product, ?int $variantId, $branchId, ?int $warehouseId, array $dcSaleIds, float $ppp, bool $isCartonProd): ?float
     {
         $wsQuery = DB::table('warehouse_stocks')
             ->where('product_id', $product->id);
@@ -5499,7 +5548,9 @@ class ReportingController extends Controller
             return null;
         }
 
-        $selectedRows = $wsRows->where('warehouse_id', $warehouseId);
+        $selectedRows = $warehouseId === null
+            ? $wsRows->filter(fn($r) => empty($r->warehouse_id))
+            : $wsRows->where('warehouse_id', $warehouseId);
         if ($selectedRows->isEmpty()) {
             return 0.0;
         }
@@ -5525,7 +5576,8 @@ class ReportingController extends Controller
             return 0.0;
         }
 
-        return ($estByLoc[$warehouseId] ?? 0.0) / $totalEst;
+        $targetKey = $warehouseId === null ? 'shop' : $warehouseId;
+        return ($estByLoc[$targetKey] ?? 0.0) / $totalEst;
     }
 
     /**

@@ -451,6 +451,7 @@
                             <label class="f-label"><i class="fas fa-warehouse mr-1 text-primary"></i> Warehouse</label>
                             <select id="warehouse_id" name="warehouse_id" class="form-control">
                                 <option value="all">All Warehouses / Shops</option>
+                                <option value="shop">Shop / Direct</option>
                                 @foreach($warehouses as $wh)
                                     <option value="{{ $wh->id }}">{{ $wh->warehouse_name }}</option>
                                 @endforeach
@@ -644,7 +645,7 @@
         $('#branch_id').on('change', function() {
             var branchId = $(this).val();
             var $whSelect = $('#warehouse_id');
-            $whSelect.html('<option value="all">All Warehouses / Shops</option>');
+            $whSelect.html('<option value="all">All Warehouses / Shops</option><option value="shop">Shop / Direct</option>');
 
             if (branchId !== 'all') {
                 $.ajax({
