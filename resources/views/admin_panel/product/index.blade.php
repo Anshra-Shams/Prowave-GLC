@@ -2154,7 +2154,9 @@ $(document).on('click', '.stock-location-badge', function(e) {
                         ? '<span class="badge" style="background:#eff6ff; color:#1d4ed8; font-size:9.5px; font-weight:600; padding:2px 6px; border-radius:4px;">Shop Counter</span>'
                         : '<span class="badge" style="background:#fffbeb; color:#b45309; font-size:9.5px; font-weight:600; padding:2px 6px; border-radius:4px;">Godown / Warehouse</span>';
 
-                    var qtyBadge = '<span class="badge" style="background:#dcfce7; color:#15803d; font-size:12px; font-weight:700; padding:4px 9px; border-radius:6px; border:1px solid #bbf7d0;">' + loc.formatted + '</span>';
+                    var qtyBadge = loc.quantity < 0
+                        ? '<span class="badge" style="background:#fee2e2; color:#b91c1c; font-size:12px; font-weight:700; padding:4px 9px; border-radius:6px; border:1px solid #fecaca;">' + loc.formatted + '</span>'
+                        : '<span class="badge" style="background:#dcfce7; color:#15803d; font-size:12px; font-weight:700; padding:4px 9px; border-radius:6px; border:1px solid #bbf7d0;">' + loc.formatted + '</span>';
 
                     var pcsSubtitle = (loc.quantity > 0 && res.piece_per_pack > 1)
                         ? '<div style="font-size:10px; color:#64748b; margin-top:2px; font-weight:500;">' + loc.pieces + '</div>'

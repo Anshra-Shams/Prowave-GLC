@@ -1016,7 +1016,7 @@ public function searchProductsForSalebypagination(Request $request)
                     ->where('product_id', $product->id)
                     ->sum('quantity');
 
-                if ($whQty > 0) {
+                if ($whQty != 0) {
                     $totalWhStockForBranch += $whQty;
                     $whLocations[] = [
                         'type'           => 'Warehouse',
@@ -1027,7 +1027,7 @@ public function searchProductsForSalebypagination(Request $request)
                         'quantity'       => $whQty,
                         'formatted'      => $ppp > 1 ? Product::formatCartonPieces($whQty, $ppp, $unitName) : number_format($whQty, 0) . ' ' . $unitName,
                         'pieces'         => number_format($whQty, 0) . ' Pcs',
-                        'in_stock'       => true,
+                        'in_stock'       => $whQty > 0,
                     ];
                 }
             }
@@ -1041,20 +1041,20 @@ public function searchProductsForSalebypagination(Request $request)
                 ->sum('quantity');
 
             $shopQty = 0;
-            if ($explicitShopStock > 0) {
+            if ($explicitShopStock != 0) {
                 $shopQty = $explicitShopStock;
             } elseif ($totalWhStockForBranch == 0 && !$product->has_variants) {
                 // Only if NO warehouse stock exists at all for this branch, check Stock table fallback
                 $stk = Stock::where('branch_id', $branch->id)
                     ->where('product_id', $product->id)
                     ->sum('qty');
-                if ($stk && (float)$stk > 0) {
+                if ($stk && (float)$stk != 0) {
                     $shopQty = (float)$stk;
                 }
             }
 
-            // Include shop counter only if stock is available
-            if ($shopQty > 0) {
+            // Include shop counter if stock is non-zero
+            if ($shopQty != 0) {
                 $totalStock += $shopQty;
                 $locations[] = [
                     'type'           => 'Shop',
@@ -1064,7 +1064,7 @@ public function searchProductsForSalebypagination(Request $request)
                     'quantity'       => $shopQty,
                     'formatted'      => $ppp > 1 ? Product::formatCartonPieces($shopQty, $ppp, $unitName) : number_format($shopQty, 0) . ' ' . $unitName,
                     'pieces'         => number_format($shopQty, 0) . ' Pcs',
-                    'in_stock'       => true,
+                    'in_stock'       => $shopQty > 0,
                 ];
             }
 
@@ -1079,7 +1079,7 @@ public function searchProductsForSalebypagination(Request $request)
         $otherWhStocks = WarehouseStock::with(['branch', 'warehouse'])
             ->where('product_id', $product->id)
             ->whereNotNull('warehouse_id')
-            ->where('quantity', '>', 0)
+            ->where('quantity', '!=', 0)
             ->when(!empty($coveredWhIds), function ($q) use ($coveredWhIds) {
                 $q->whereNotIn('warehouse_id', $coveredWhIds);
             })
