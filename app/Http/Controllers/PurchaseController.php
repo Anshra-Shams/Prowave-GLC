@@ -1446,7 +1446,9 @@ class PurchaseController extends Controller
                 $purchase = Purchase::with('items')->findOrFail($id);
 
                 $branchId    = (int)($validated['branch_id'] ?? $purchase->branch_id ?? 1);
-                $warehouseId = (int)($validated['warehouse_id'] ?? $purchase->warehouse_id);
+                $warehouseId = array_key_exists('warehouse_id', $validated)
+                    ? (int)($validated['warehouse_id'] ?? 0)
+                    : (int)($purchase->warehouse_id ?? 0);
 
                 // ✅ CRITICAL: If purchase is linked to gatepass, validate qty restrictions
                 // User cannot decrease qty below what's already been received
@@ -1558,9 +1560,10 @@ class PurchaseController extends Controller
                     }
                     $lineTotal = $gross - $disc;
                     
-                    // ✅ ERP STANDARD: Per-line warehouse assignment
-                    $lineWarehouse = (int)($lineWarehouseIds[$i] ?? 0);
-                    $itemWarehouse = ($lineWarehouse > 0) ? $lineWarehouse : $warehouseId;
+                    // ✅ ERP STANDARD: Per-line warehouse assignment (0 / null = Direct Shop Stock)
+                    $itemWarehouse = array_key_exists($i, $lineWarehouseIds)
+                        ? (int)($lineWarehouseIds[$i] ?? 0)
+                        : $warehouseId;
 
                     PurchaseItem::create([
                         'purchase_id'   => $purchase->id,
@@ -1617,7 +1620,7 @@ class PurchaseController extends Controller
                     'customer_id'   => array_key_exists('customer_id', $validated) ? $validated['customer_id'] : $purchase->customer_id,
                     'party_type'    => $validated['party_type'] ?? ($validated['vendor_id'] ?? null ? 'vendor' : ($validated['customer_id'] ?? null ? 'customer' : $purchase->party_type)),
                     'branch_id'     => $branchId,
-                    'warehouse_id'  => $warehouseId,
+                    'warehouse_id'  => $warehouseId ?: null,
                     'purchase_date' => $validated['purchase_date'] ?? $purchase->purchase_date,
                     'invoice_no'        => $validated['invoice_no'] ?? $purchase->invoice_no,
                     'manual_invoice'    => $request->manual_invoice ?? $validated['manual_invoice'] ?? $purchase->manual_invoice,
