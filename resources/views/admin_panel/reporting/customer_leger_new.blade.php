@@ -463,7 +463,7 @@ tr.r-grand .b-cr { color:#4ade80 !important; font-weight:800; }
 
 #ledgerTable td,
 #ledgerTable th { vertical-align:middle; padding:6px 7px; }
-#ledgerTable tbody tr:hover td { filter:brightness(.98); }
+#ledgerTable tbody tr:hover td { filter:brightness(.88); }
 
 /* Reference Print Container Styles */
 #referencePrintContainer {

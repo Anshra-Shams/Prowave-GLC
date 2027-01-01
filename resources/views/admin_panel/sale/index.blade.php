@@ -12,6 +12,11 @@
         box-sizing: border-box;
     }
 
+    #salesTable tbody tr:hover > * {
+        background-color: #cfd8e3 !important;
+        transition: background-color 0.15s ease-in-out;
+    }
+
     body {
         margin: 0;
         padding: 0;
@@ -275,7 +280,21 @@
                     <button type="submit" class="btn btn-outline-primary btn-sm">Filter</button>
                     <a href="{{ route('sale.index', array_filter(['branch_id' => request('branch_id')])) }}" class="btn btn-outline-secondary btn-sm">Reset</a>
                 </form>
-                <input type="text" id="invoiceSearch" class="form-control form-control-sm" placeholder="🔍 Search Invoice No..." style="width: 250px; border-radius: 8px;">
+                <form method="GET" action="{{ route('sale.index') }}" class="d-inline-flex align-items-center gap-1">
+                    @if(request()->filled('filter'))
+                        <input type="hidden" name="filter" value="{{ request('filter') }}">
+                    @endif
+                    @if(request()->filled('branch_id'))
+                        <input type="hidden" name="branch_id" value="{{ request('branch_id') }}">
+                    @endif
+                    @if(request()->filled('from_date'))
+                        <input type="hidden" name="from_date" value="{{ request('from_date') }}">
+                    @endif
+                    @if(request()->filled('to_date'))
+                        <input type="hidden" name="to_date" value="{{ request('to_date') }}">
+                    @endif
+                    <input type="text" name="search" id="invoiceSearch" value="{{ request('search') }}" class="form-control form-control-sm" placeholder="🔍 Search Invoice No (Enter)..." style="width: 250px; border-radius: 8px;">
+                </form>
                 <button type="button" id="btnPrintSalesList" class="btn btn-dark btn-sm" title="Print Sales Records">
                     <i class="fas fa-print me-1"></i> Print
                 </button>
@@ -632,6 +651,16 @@
                 </tbody>
             </table>
             </div>
+            @if ($sales->hasPages())
+                <div class="d-flex justify-content-between align-items-center mt-3">
+                    <div class="text-muted small">
+                        Showing {{ $sales->firstItem() }} to {{ $sales->lastItem() }} of {{ $sales->total() }} entries
+                    </div>
+                    <div>
+                        {{ $sales->links('pagination::bootstrap-5') }}
+                    </div>
+                </div>
+            @endif
         </div>
     </div>
 </div>
@@ -714,6 +743,17 @@
     document.addEventListener('DOMContentLoaded', function() {
         var searchInput = document.getElementById('invoiceSearch');
         if(searchInput) {
+            var searchTimer = null;
+            searchInput.addEventListener('input', function() {
+                clearTimeout(searchTimer);
+                var form = this.closest('form');
+                if (form) {
+                    searchTimer = setTimeout(function() {
+                        form.submit();
+                    }, 500);
+                }
+            });
+
             searchInput.addEventListener('keyup', function() {
                 var filterTrim = this.value.toUpperCase().trim();
                 var isNum = /^\d+$/.test(filterTrim);

@@ -822,6 +822,10 @@ Route::get('/dc-find/{invoice}', [SaleController::class, 'finddc'])
     Route::get('report/income-statement', [ReportingController::class, 'incomeStatement'])->middleware('permission:report.income.statement.view')->name('report.income_statement');
     Route::get('report/income-statement/fetch', [ReportingController::class, 'fetchIncomeStatement'])->middleware('permission:report.income.statement.view')->name('report.income_statement.fetch');
 
+    // ✅ Profit & Loss Report (Overall + Product-wise - Read-Only, no logic affected)
+    Route::get('report/profit-loss', [ReportingController::class, 'profitLossReport'])->middleware('permission:report.income.statement.view')->name('report.profit_loss');
+    Route::get('report/profit-loss/fetch', [ReportingController::class, 'fetchProfitLossReport'])->middleware('permission:report.income.statement.view')->name('report.profit_loss.fetch');
+
     // ✅ Balance Sheet Report (Read-Only, no logic affected)
     Route::get('report/balance-sheet', [ReportingController::class, 'balanceSheet'])->middleware('permission:report.balance.sheet.view')->name('report.balance_sheet');
     Route::get('report/balance-sheet/fetch', [ReportingController::class, 'fetchBalanceSheet'])->middleware('permission:report.balance.sheet.view')->name('report.balance_sheet.fetch');

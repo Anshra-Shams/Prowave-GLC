@@ -1100,6 +1100,7 @@
                                             @endcan
                                             @can('report.income.statement.view')
                                             <li><a href="{{ route('report.income_statement') }}"><i class="fas fa-file-invoice-dollar"></i> Income Statement</a></li>
+                                            <li><a href="{{ route('report.profit_loss') }}"><i class="fas fa-chart-line"></i> Profit & Loss Report</a></li>
                                             @endcan
                                             @can('report.balance.sheet.view')
                                             <li><a href="{{ route('report.balance_sheet') }}"><i class="fas fa-landmark"></i> Balance Sheet</a></li>

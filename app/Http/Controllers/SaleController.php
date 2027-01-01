@@ -2273,7 +2273,34 @@ public function search(Request $request)
             $filter = 'all';
         }
 
-        $sales = $query->get();
+        if (request()->filled('search')) {
+            $search = trim(request('search'));
+            $numericSearch = ctype_digit($search) ? ltrim($search, '0') : null;
+            $query->where(function ($q) use ($search, $numericSearch) {
+                if ($numericSearch !== null && $numericSearch !== '') {
+                    $numInt = (int) $numericSearch;
+                    $q->where('id', $numInt)
+                      ->orWhere('invoice_no', $search)
+                      ->orWhere('invoice_no', $numericSearch)
+                      ->orWhereRaw("invoice_no REGEXP ?", ["^INV-0*{$numInt}$"])
+                      ->orWhereHas('booking', function ($bq) use ($search, $numInt) {
+                          $bq->where('invoice_no', $search)
+                             ->orWhereRaw("invoice_no REGEXP ?", ["^BINV-0*{$numInt}$"]);
+                      });
+                } else {
+                    $q->where('invoice_no', 'like', "%{$search}%")
+                      ->orWhere('id', $search)
+                      ->orWhereHas('customer', function ($cq) use ($search) {
+                          $cq->where('customer_name', 'like', "%{$search}%");
+                      })
+                      ->orWhereHas('booking', function ($bq) use ($search) {
+                          $bq->where('invoice_no', 'like', "%{$search}%");
+                      });
+                }
+            });
+        }
+
+        $sales = $query->paginate(50)->appends(request()->query());
      
         // return response()->json($sales);
     
@@ -2347,7 +2374,34 @@ public function finddc($invoice)
             $filter = 'all';
         }
 
-        $sales = $query->get();
+        if (request()->filled('search')) {
+            $search = trim(request('search'));
+            $numericSearch = ctype_digit($search) ? ltrim($search, '0') : null;
+            $query->where(function ($q) use ($search, $numericSearch) {
+                if ($numericSearch !== null && $numericSearch !== '') {
+                    $numInt = (int) $numericSearch;
+                    $q->where('id', $numInt)
+                      ->orWhere('invoice_no', $search)
+                      ->orWhere('invoice_no', $numericSearch)
+                      ->orWhereRaw("invoice_no REGEXP ?", ["^INV-0*{$numInt}$"])
+                      ->orWhereHas('booking', function ($bq) use ($search, $numInt) {
+                          $bq->where('invoice_no', $search)
+                             ->orWhereRaw("invoice_no REGEXP ?", ["^BINV-0*{$numInt}$"]);
+                      });
+                } else {
+                    $q->where('invoice_no', 'like', "%{$search}%")
+                      ->orWhere('id', $search)
+                      ->orWhereHas('customer', function ($cq) use ($search) {
+                          $cq->where('customer_name', 'like', "%{$search}%");
+                      })
+                      ->orWhereHas('booking', function ($bq) use ($search) {
+                          $bq->where('invoice_no', 'like', "%{$search}%");
+                      });
+                }
+            });
+        }
+
+        $sales = $query->paginate(50)->appends(request()->query());
         // Cumulative ledger closing balance per customer (Matches Customer Ledger Report 100%)
         $customerIds = $sales->pluck("customer_id")->filter()->unique()->toArray();
         $customerCumulativeBalances = [];

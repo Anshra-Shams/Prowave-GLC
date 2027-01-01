@@ -7754,4 +7754,300 @@ class ReportingController extends Controller
             ]
         ]);
     }
+
+    /**
+     * Profit & Loss Report (Overall + Product-wise) — Read-Only
+     */
+    public function profitLossReport(Request $request)
+    {
+        $user    = Auth::user();
+        $isSuper = $user && $user->hasRole('super admin');
+
+        $branches = $isSuper
+            ? Branch::orderBy('name')->get()
+            : ($user->branch_id ? Branch::where('id', $user->branch_id)->get() : collect());
+
+        $productsQuery = DB::table('products')
+            ->whereNull('deleted_at')
+            ->select('id', 'item_code', 'item_name', 'price')
+            ->orderBy('item_name');
+
+        if (!$isSuper && $user->branch_id) {
+            $productsQuery->where('branch_id', $user->branch_id);
+        }
+
+        $products = $productsQuery->get();
+
+        return view('admin_panel.reporting.profit_loss_report', compact('branches', 'isSuper', 'products'));
+    }
+
+    /**
+     * Fetch Profit & Loss Report data (JSON) — Read-Only
+     */
+    public function fetchProfitLossReport(Request $request)
+    {
+        $user    = Auth::user();
+        $isSuper = $user && $user->hasRole('super admin');
+
+        $branchId = null;
+        if ($isSuper) {
+            if ($request->filled('branch_id') && $request->branch_id !== 'all') {
+                $branchId = (int) $request->branch_id;
+            }
+        } else {
+            $branchId = $user->branch_id;
+        }
+
+        $dateFrom  = $request->input('date_from');
+        $dateTo    = $request->input('date_to');
+        $productId = $request->filled('product_id') && $request->product_id !== 'all'
+            ? (int) $request->product_id
+            : null;
+
+        // ── 1. OVERALL REVENUE & COGS ────────────────────────────────────────
+        $salesQ = DB::table('sales')->where(function ($q) {
+            $q->whereNull('status')->orWhere('status', '!=', 'cancelled');
+        });
+        if ($branchId) {
+            $salesQ->where('branch_id', $branchId);
+        }
+        if ($dateFrom) {
+            $salesQ->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $salesQ->whereDate('created_at', '<=', $dateTo);
+        }
+
+        $salesRow = $salesQ->selectRaw('
+            COALESCE(SUM(discount_amount), 0) as discount_amount,
+            COALESCE(SUM(total_net), 0) as total_net
+        ')->first();
+
+        $invoiceDiscounts      = (float) ($salesRow->discount_amount ?? 0);
+        $netSalesBeforeReturns = (float) ($salesRow->total_net ?? 0);
+
+        // Gross Sales from sale_items
+        $itemsGrossQ = DB::table('sale_items as si')
+            ->join('sales as s', 's.id', '=', 'si.sale_id')
+            ->where(function ($q) {
+                $q->whereNull('s.status')->orWhere('s.status', '!=', 'cancelled');
+            });
+        if ($branchId) {
+            $itemsGrossQ->where('s.branch_id', $branchId);
+        }
+        if ($dateFrom) {
+            $itemsGrossQ->whereDate('s.created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $itemsGrossQ->whereDate('s.created_at', '<=', $dateTo);
+        }
+        $grossSales = (float) ($itemsGrossQ->sum('si.amount') ?? 0);
+
+        // Sales Returns
+        $returnsQ = DB::table('sales_returns');
+        if ($branchId) {
+            $returnsQ->where(function ($subQ) use ($branchId) {
+                $subQ->where('sales_returns.branch_id', $branchId)
+                     ->orWhereExists(function ($q) use ($branchId) {
+                         $q->select(DB::raw(1))->from('sales')
+                           ->whereColumn('sales.id', 'sales_returns.sale_id')
+                           ->where('sales.branch_id', $branchId);
+                     });
+            });
+        }
+        if ($dateFrom) {
+            $returnsQ->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $returnsQ->whereDate('created_at', '<=', $dateTo);
+        }
+        $salesReturns = (float) ($returnsQ->sum('total_net') ?? 0);
+
+        $netRevenue = $netSalesBeforeReturns - $salesReturns;
+        if ($netRevenue < 0 && $grossSales == 0) {
+            $netRevenue = 0;
+        }
+
+        // Overall COGS (Qty * Latest Purchase Price on or before sale date, fallback to product wholesale_price)
+        $costExpr = 'COALESCE((SELECT pi.price FROM purchase_items pi INNER JOIN purchases pu ON pu.id = pi.purchase_id WHERE pi.product_id = p.id AND pu.deleted_at IS NULL AND DATE(pu.purchase_date) <= DATE(s.created_at) ORDER BY pu.purchase_date DESC, pi.id DESC LIMIT 1), p.wholesale_price, 0)';
+        $cogsItemsQ = DB::table('sale_items as si')
+            ->join('sales as s', 's.id', '=', 'si.sale_id')
+            ->leftJoin('products as p', 'p.id', '=', 'si.product_id')
+            ->where(function ($q) {
+                $q->whereNull('s.status')->orWhere('s.status', '!=', 'cancelled');
+            });
+        if ($branchId) {
+            $cogsItemsQ->where('s.branch_id', $branchId);
+        }
+        if ($dateFrom) {
+            $cogsItemsQ->whereDate('s.created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $cogsItemsQ->whereDate('s.created_at', '<=', $dateTo);
+        }
+        $totalCogs   = (float) ($cogsItemsQ->sum(DB::raw("si.sales_qty * {$costExpr}")) ?? 0);
+        $grossProfit = $netRevenue - $totalCogs;
+        $grossMargin = $netRevenue > 0 ? round(($grossProfit / $netRevenue) * 100, 2) : 0;
+
+        // ── 2. OPERATING EXPENSES (from account_ledger_entries) ──────────────
+        $expQuery = DB::table('account_ledger_entries as ale')
+            ->join('accounts as a', 'a.id', '=', 'ale.account_id')
+            ->join('account_heads as ah', 'ah.id', '=', 'a.head_id')
+            ->where(function ($q) {
+                $q->where('ah.type', 'Expense')
+                  ->orWhere('ah.name', 'like', '%expense%');
+            });
+
+        if ($branchId) {
+            $expQuery->where('ale.branch_id', $branchId);
+        }
+        if ($dateFrom) {
+            $expQuery->whereDate('ale.transaction_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $expQuery->whereDate('ale.transaction_date', '<=', $dateTo);
+        }
+
+        $totalExpenses = (float) ($expQuery->selectRaw('COALESCE(SUM(ale.debit), 0) - COALESCE(SUM(ale.credit), 0) as total')->value('total') ?? 0);
+        $netProfit     = $grossProfit - $totalExpenses;
+        $netMargin     = $netRevenue > 0 ? round(($netProfit / $netRevenue) * 100, 2) : 0;
+
+        // ── 3. PRODUCT-WISE RETURNS MAP ──────────────────────────────────────
+        $returnsListQ = DB::table('sales_returns');
+        if ($branchId) {
+            $returnsListQ->where(function ($subQ) use ($branchId) {
+                $subQ->where('sales_returns.branch_id', $branchId)
+                     ->orWhereExists(function ($q) use ($branchId) {
+                         $q->select(DB::raw(1))->from('sales')
+                           ->whereColumn('sales.id', 'sales_returns.sale_id')
+                           ->where('sales.branch_id', $branchId);
+                     });
+            });
+        }
+        if ($dateFrom) {
+            $returnsListQ->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $returnsListQ->whereDate('created_at', '<=', $dateTo);
+        }
+
+        $returnsByCode = [];
+        foreach ($returnsListQ->get(['product_code', 'qty', 'per_total', 'total_net']) as $ret) {
+            $codes  = array_map('trim', explode(',', (string) $ret->product_code));
+            $qtys   = array_map('trim', explode(',', (string) $ret->qty));
+            $totals = array_map('trim', explode(',', (string) $ret->per_total));
+
+            foreach ($codes as $idx => $code) {
+                if ($code === '' || $code === '-') {
+                    continue;
+                }
+                $rQty = (float) ($qtys[$idx] ?? 0);
+                $rAmt = isset($totals[$idx]) && $totals[$idx] !== ''
+                    ? (float) $totals[$idx]
+                    : (count($codes) === 1 ? (float) $ret->total_net : 0);
+
+                if (!isset($returnsByCode[$code])) {
+                    $returnsByCode[$code] = ['qty' => 0.0, 'amount' => 0.0];
+                }
+                $returnsByCode[$code]['qty']    += $rQty;
+                $returnsByCode[$code]['amount'] += $rAmt;
+            }
+        }
+
+        // ── 4. PRODUCT-WISE PROFIT & LOSS ────────────────────────────────────
+        $prodQuery = DB::table('sale_items as si')
+            ->join('sales as s', 's.id', '=', 'si.sale_id')
+            ->leftJoin('products as p', 'p.id', '=', 'si.product_id')
+            ->where(function ($q) {
+                $q->whereNull('s.status')->orWhere('s.status', '!=', 'cancelled');
+            });
+
+        if ($branchId) {
+            $prodQuery->where('s.branch_id', $branchId);
+        }
+        if ($dateFrom) {
+            $prodQuery->whereDate('s.created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $prodQuery->whereDate('s.created_at', '<=', $dateTo);
+        }
+        if ($productId) {
+            $prodQuery->where('si.product_id', $productId);
+        }
+
+        $totalReturnedCogs = 0.0;
+
+        $productRows = $prodQuery
+            ->selectRaw("
+                si.product_id,
+                COALESCE(p.item_code, '-') as item_code,
+                COALESCE(p.item_name, 'Unknown Product') as item_name,
+                ROUND(AVG({$costExpr}), 2) as unit_cost,
+                COALESCE(SUM(si.sales_qty), 0) as total_qty,
+                COALESCE(SUM(si.amount), 0) as gross_sales,
+                COALESCE(SUM(si.discount_amount), 0) as item_discount,
+                COALESCE(SUM(si.amount) - SUM(si.discount_amount), 0) as net_sales,
+                COALESCE(SUM(si.sales_qty * {$costExpr}), 0) as total_cost
+            ")
+            ->groupBy('si.product_id', 'p.item_code', 'p.item_name', 'p.wholesale_price', 'p.id')
+            ->orderByRaw("(COALESCE(SUM(si.amount) - SUM(si.discount_amount), 0) - COALESCE(SUM(si.sales_qty * {$costExpr}), 0)) DESC")
+            ->get()
+            ->map(function ($row) use ($returnsByCode, &$totalReturnedCogs) {
+                $soldQty    = (float) $row->total_qty;
+                $unitCost   = (float) $row->unit_cost;
+                $retData    = $returnsByCode[$row->item_code] ?? ['qty' => 0.0, 'amount' => 0.0];
+                $retQty     = $retData['qty'];
+                $retAmt     = $retData['amount'];
+
+                $netQty     = max(0, $soldQty - $retQty);
+                $netSales   = (float) $row->net_sales - $retAmt;
+                $totalCost  = $netQty * $unitCost;
+                $totalReturnedCogs += ($retQty * $unitCost);
+
+                $profit     = $netSales - $totalCost;
+                $margin     = $netSales > 0 ? round(($profit / $netSales) * 100, 2) : 0;
+                $avgSell    = $soldQty > 0 ? round(((float) $row->net_sales) / $soldQty, 2) : 0;
+
+                return [
+                    'product_id'    => $row->product_id,
+                    'item_code'     => $row->item_code,
+                    'item_name'     => $row->item_name,
+                    'sold_qty'      => $soldQty,
+                    'return_qty'    => $retQty,
+                    'total_qty'     => $netQty,
+                    'avg_sell'      => $avgSell,
+                    'unit_cost'     => $unitCost,
+                    'gross_sales'   => (float) $row->gross_sales,
+                    'item_discount' => (float) $row->item_discount,
+                    'return_amount' => $retAmt,
+                    'net_sales'     => $netSales,
+                    'total_cost'    => $totalCost,
+                    'profit'        => $profit,
+                    'margin'        => $margin,
+                ];
+            });
+
+        // Adjust overall COGS & Profit for returned items
+        $totalCogs   = max(0, $totalCogs - $totalReturnedCogs);
+        $grossProfit = $netRevenue - $totalCogs;
+        $grossMargin = $netRevenue > 0 ? round(($grossProfit / $netRevenue) * 100, 2) : 0;
+        $netProfit   = $grossProfit - $totalExpenses;
+        $netMargin   = $netRevenue > 0 ? round(($netProfit / $netRevenue) * 100, 2) : 0;
+
+        return response()->json([
+            'summary' => [
+                'gross_sales'       => $grossSales,
+                'invoice_discounts' => $invoiceDiscounts,
+                'sales_returns'     => $salesReturns,
+                'net_revenue'       => $netRevenue,
+                'total_cogs'        => $totalCogs,
+                'gross_profit'      => $grossProfit,
+                'gross_margin'      => $grossMargin,
+                'total_expenses'    => $totalExpenses,
+                'net_profit'        => $netProfit,
+                'net_margin'        => $netMargin,
+            ],
+            'products' => $productRows,
+        ]);
+    }
 }
