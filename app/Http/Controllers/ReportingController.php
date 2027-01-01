@@ -7913,26 +7913,23 @@ class ReportingController extends Controller
         $netMargin     = $netRevenue > 0 ? round(($netProfit / $netRevenue) * 100, 2) : 0;
 
         // ── 3. PRODUCT-WISE RETURNS MAP ──────────────────────────────────────
-        $returnsListQ = DB::table('sales_returns');
+        $returnsListQ = DB::table('sales_returns as sr')
+            ->leftJoin('sales as orig_s', 'orig_s.id', '=', 'sr.sale_id');
         if ($branchId) {
             $returnsListQ->where(function ($subQ) use ($branchId) {
-                $subQ->where('sales_returns.branch_id', $branchId)
-                     ->orWhereExists(function ($q) use ($branchId) {
-                         $q->select(DB::raw(1))->from('sales')
-                           ->whereColumn('sales.id', 'sales_returns.sale_id')
-                           ->where('sales.branch_id', $branchId);
-                     });
+                $subQ->where('sr.branch_id', $branchId)
+                     ->orWhere('orig_s.branch_id', $branchId);
             });
         }
         if ($dateFrom) {
-            $returnsListQ->whereDate('created_at', '>=', $dateFrom);
+            $returnsListQ->whereDate('sr.created_at', '>=', $dateFrom);
         }
         if ($dateTo) {
-            $returnsListQ->whereDate('created_at', '<=', $dateTo);
+            $returnsListQ->whereDate('sr.created_at', '<=', $dateTo);
         }
 
         $returnsByCode = [];
-        foreach ($returnsListQ->get(['product_code', 'qty', 'per_total', 'total_net']) as $ret) {
+        foreach ($returnsListQ->get(['sr.sale_id', 'sr.product_code', 'sr.qty', 'sr.per_total', 'sr.total_net', 'orig_s.created_at as orig_sale_date']) as $ret) {
             $codes  = array_map('trim', explode(',', (string) $ret->product_code));
             $qtys   = array_map('trim', explode(',', (string) $ret->qty));
             $totals = array_map('trim', explode(',', (string) $ret->per_total));
@@ -7947,10 +7944,34 @@ class ReportingController extends Controller
                     : (count($codes) === 1 ? (float) $ret->total_net : 0);
 
                 if (!isset($returnsByCode[$code])) {
-                    $returnsByCode[$code] = ['qty' => 0.0, 'amount' => 0.0];
+                    $returnsByCode[$code] = [
+                        'qty'        => 0.0,
+                        'amount'     => 0.0,
+                        'exact_cost' => 0.0,
+                        'direct_qty' => 0.0,
+                    ];
                 }
                 $returnsByCode[$code]['qty']    += $rQty;
                 $returnsByCode[$code]['amount'] += $rAmt;
+
+                if ($ret->sale_id && $ret->orig_sale_date) {
+                    $origCost = DB::table('purchase_items as pi')
+                        ->join('purchases as pu', 'pu.id', '=', 'pi.purchase_id')
+                        ->join('products as p', 'p.id', '=', 'pi.product_id')
+                        ->where('p.item_code', $code)
+                        ->whereNull('pu.deleted_at')
+                        ->whereDate('pu.purchase_date', '<=', date('Y-m-d', strtotime($ret->orig_sale_date)))
+                        ->orderByDesc('pu.purchase_date')
+                        ->orderByDesc('pi.id')
+                        ->value('pi.price');
+
+                    if ($origCost === null) {
+                        $origCost = DB::table('products')->where('item_code', $code)->value('wholesale_price') ?? 0;
+                    }
+                    $returnsByCode[$code]['exact_cost'] += ($rQty * (float) $origCost);
+                } else {
+                    $returnsByCode[$code]['direct_qty'] += $rQty;
+                }
             }
         }
 
@@ -7995,14 +8016,15 @@ class ReportingController extends Controller
             ->map(function ($row) use ($returnsByCode, &$totalReturnedCogs) {
                 $soldQty    = (float) $row->total_qty;
                 $unitCost   = (float) $row->unit_cost;
-                $retData    = $returnsByCode[$row->item_code] ?? ['qty' => 0.0, 'amount' => 0.0];
+                $retData    = $returnsByCode[$row->item_code] ?? ['qty' => 0.0, 'amount' => 0.0, 'exact_cost' => 0.0, 'direct_qty' => 0.0];
                 $retQty     = $retData['qty'];
                 $retAmt     = $retData['amount'];
 
                 $netQty     = max(0, $soldQty - $retQty);
                 $netSales   = (float) $row->net_sales - $retAmt;
-                $totalCost  = $netQty * $unitCost;
-                $totalReturnedCogs += ($retQty * $unitCost);
+                $retCost    = $retData['exact_cost'] + ($retData['direct_qty'] * $unitCost);
+                $totalCost  = max(0, (float) $row->total_cost - $retCost);
+                $totalReturnedCogs += $retCost;
 
                 $profit     = $netSales - $totalCost;
                 $margin     = $netSales > 0 ? round(($profit / $netSales) * 100, 2) : 0;
@@ -8027,8 +8049,17 @@ class ReportingController extends Controller
                 ];
             });
 
-        // Adjust overall COGS & Profit for returned items
-        $totalCogs   = max(0, $totalCogs - $totalReturnedCogs);
+        // Adjust overall COGS & Profit for returned items (or filter to selected product if product_id is set)
+        if ($productId) {
+            $grossSales       = (float) $productRows->sum('gross_sales');
+            $salesReturns     = (float) $productRows->sum('return_amount');
+            $invoiceDiscounts = (float) $productRows->sum('item_discount');
+            $netRevenue       = (float) $productRows->sum('net_sales');
+            $totalCogs        = (float) $productRows->sum('total_cost');
+        } else {
+            $totalCogs        = max(0, $totalCogs - $totalReturnedCogs);
+        }
+
         $grossProfit = $netRevenue - $totalCogs;
         $grossMargin = $netRevenue > 0 ? round(($grossProfit / $netRevenue) * 100, 2) : 0;
         $netProfit   = $grossProfit - $totalExpenses;
